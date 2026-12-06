@@ -4,12 +4,13 @@ export default {
   theme: {
     extend: {
       colors: {
-        obsidian: { 950: '#05070b', 900: '#080b11', 850: '#0b0f17', 800: '#0f141e', 700: '#161c29', 600: '#1f2736', 500: '#2b3548' },
-        ink: { 100: '#eef2f8', 200: '#cfd6e4', 300: '#a2adc2', 400: '#78839a', 500: '#566178' },
-        ai: { DEFAULT: '#ff5a6e', soft: 'rgba(255,90,110,.14)' },
-        real: { DEFAULT: '#34d6a0', soft: 'rgba(52,214,160,.14)' },
-        warn: { DEFAULT: '#f5b94a', soft: 'rgba(245,185,74,.14)' },
-        signal: { DEFAULT: '#6aa8ff', soft: 'rgba(106,168,255,.14)' },
+        obsidian: { 950: '#0F1115', 900: '#0F1115', 850: '#161920', 800: '#161920', 700: '#1C2029', 600: '#262B36', 500: '#2F3542' },
+        line: '#262B36',
+        ink: { 100: '#F3F4F6', 200: '#E5E7EB', 300: '#B6BCC7', 400: '#9CA3AF', 500: '#6B7280' },
+        ai: { DEFAULT: '#EF4444', soft: 'rgba(239,68,68,.10)' },
+        real: { DEFAULT: '#10B981', soft: 'rgba(16,185,129,.10)' },
+        warn: { DEFAULT: '#9CA3AF', soft: 'rgba(156,163,175,.10)' },
+        signal: { DEFAULT: '#3B82F6', soft: 'rgba(59,130,246,.10)' },
       },
       fontFamily: {
         sans: ['Inter', 'Heebo', 'system-ui', 'sans-serif'],

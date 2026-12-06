@@ -4,10 +4,10 @@ export const cx = (...c: (string | false | undefined | null)[]) => c.filter(Bool
 
 export function Panel({ children, className, title, right, id }: { children: ReactNode; className?: string; title?: ReactNode; right?: ReactNode; id?: string }) {
   return (
-    <section id={id} className={cx('rounded-2xl border border-white/[0.07] bg-gradient-to-b from-white/[0.045] to-white/[0.015] shadow-[0_1px_0_rgba(255,255,255,.05)_inset,0_20px_50px_-24px_rgba(0,0,0,.8)] backdrop-blur-sm', className)}>
+    <section id={id} className={cx('rounded-xl border border-line bg-obsidian-850', className)}>
       {(title || right) && (
-        <header className="flex items-center justify-between gap-3 border-b border-white/[0.06] px-5 py-3.5">
-          <h3 className="text-[11px] font-semibold uppercase tracking-[0.16em] text-ink-300">{title}</h3>
+        <header className="flex items-center justify-between gap-3 border-b border-line px-5 py-3">
+          <h3 className="text-xs font-medium text-ink-400">{title}</h3>
           {right}
         </header>
       )}
@@ -18,13 +18,13 @@ export function Panel({ children, className, title, right, id }: { children: Rea
 
 export function Chip({ children, tone = 'neutral', className }: { children: ReactNode; tone?: 'neutral' | 'ai' | 'real' | 'warn' | 'signal'; className?: string }) {
   const tones = {
-    neutral: 'border-white/10 bg-white/[0.04] text-ink-300',
+    neutral: 'border-line text-ink-400',
     ai: 'border-ai/30 bg-ai-soft text-ai',
     real: 'border-real/30 bg-real-soft text-real',
-    warn: 'border-warn/30 bg-warn-soft text-warn',
+    warn: 'border-line text-ink-400',
     signal: 'border-signal/30 bg-signal-soft text-signal',
   };
-  return <span className={cx('inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium', tones[tone], className)}>{children}</span>;
+  return <span className={cx('inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-medium', tones[tone], className)}>{children}</span>;
 }
 
 type IconName = 'shield' | 'image' | 'video' | 'audio' | 'face' | 'wave' | 'layers' | 'upload' | 'gear' | 'x' | 'alert' | 'check' | 'help' | 'scan' | 'globe' | 'trash' | 'download' | 'eye' | 'play';

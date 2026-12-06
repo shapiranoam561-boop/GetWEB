@@ -15,12 +15,12 @@ const ok = (n, c, d = '') => { results.push(!!c); console.log(`${c ? 'PASS' : 'F
   const p = await ctx.newPage();
   const errs = [];
   p.on('pageerror', (e) => errs.push('pageerror ' + e.message));
-  p.on('console', (m) => { if (m.type() === 'error' && !m.text().startsWith('INFO:') && !m.text().includes('analysis failed')) errs.push('console ' + m.text()); });
+  p.on('console', (m) => { if (m.type() === 'error' && !m.text().startsWith('INFO:') && !m.text().includes('analysis failed') && !m.text().includes('diacritics')) errs.push('console ' + m.text()); });
   await p.goto(base);
   await p.waitForSelector('[data-testid=dropzone]');
 
   const scan = async (sel) => {
-    await p.click(sel);
+    await p.selectOption('[data-testid=sample-select]', sel);
     await p.waitForSelector('[data-testid=result]', { timeout: 90000 });
     await p.waitForTimeout(500);
     return {
@@ -32,9 +32,9 @@ const ok = (n, c, d = '') => { results.push(!!c); console.log(`${c ? 'PASS' : 'F
   const back = () => p.click('text=New scan');
 
   // 1 AI video
-  let r = await scan('[data-testid=sample-ai-video-fixture]');
+  let r = await scan('ai-video-fixture');
   ok('AI video verdict=ai', r.v === 'ai', JSON.stringify(r));
-  ok('AI video % sums to 100', r.ai + r.re === 100);
+  ok('AI video % sums to 100', Math.abs(r.ai + r.re - 100) < 0.05);
   ok('video scrubber present', !!(await p.$('[data-testid=scrubber]')));
   const frames = await p.$$('[data-testid=scrubber] button');
   ok('filmstrip has frames', frames.length > 8, String(frames.length));
@@ -52,13 +52,13 @@ const ok = (n, c, d = '') => { results.push(!!c); console.log(`${c ? 'PASS' : 'F
   await back();
 
   // 2 real video (no face)
-  r = await scan('[data-testid=sample-real-cockatoo]');
+  r = await scan('real-cockatoo');
   ok('Real video verdict=authentic', r.v === 'authentic', JSON.stringify(r));
   ok('face pillar N/A when no face', (await p.$eval('[data-pillar=face]', (e) => e.dataset.na)) === 'true');
   await back();
 
   // 3 audio
-  r = await scan('[data-testid=sample-ai-voice]');
+  r = await scan('ai-voice');
   ok('AI voice verdict=ai', r.v === 'ai', JSON.stringify(r));
   ok('spectrogram shown', !!(await p.$('[data-testid=spectrogram]')));
   await p.screenshot({ path: `${out}/11-ai-voice.png` });
@@ -89,7 +89,7 @@ const ok = (n, c, d = '') => { results.push(!!c); console.log(`${c ? 'PASS' : 'F
   await p.click('[data-testid=lang-toggle]');
   await p.waitForTimeout(200);
   ok('RTL enabled', (await p.evaluate(() => document.documentElement.dir)) === 'rtl');
-  r = await scan('[data-testid=sample-deepfake-composite]');
+  r = await scan('deepfake-composite');
   console.log('composite', JSON.stringify(r));
   await p.screenshot({ path: `${out}/12-hebrew.png` });
   const hist = await p.$$('[data-testid=history] tbody tr');

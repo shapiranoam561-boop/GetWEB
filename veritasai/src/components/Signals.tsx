@@ -18,11 +18,11 @@ export function Signals({ r, selected, onSelect }: { r: AnalysisResult; selected
   return (
     <Panel title={t('sig.title')} right={
       <label className="flex cursor-pointer items-center gap-2 text-[11px] text-ink-400">
-        <input type="checkbox" checked={showNeutral} onChange={(e) => setShowNeutral(e.target.checked)} className="accent-[#6aa8ff]" />{t('sig.showInfo')}
+        <input type="checkbox" checked={showNeutral} onChange={(e) => setShowNeutral(e.target.checked)} className="accent-[#3B82F6]" />{t('sig.showInfo')}
       </label>}>
-      <div className="flex flex-wrap gap-1.5 border-b border-white/[0.05] px-5 py-3">
+      <div className="flex flex-wrap gap-1.5 border-b border-line px-5 py-3">
         {(['all', ...PILLARS] as const).map((p) => (
-          <button key={p} onClick={() => setPillar(p)} className={cx('rounded-full border px-3 py-1 text-[11px] font-medium transition', pillar === p ? 'border-signal/40 bg-signal/15 text-signal' : 'border-white/10 text-ink-400 hover:text-ink-200')}>
+          <button key={p} onClick={() => setPillar(p)} className={cx('rounded-full border px-3 py-1 text-[11px] font-medium transition', pillar === p ? 'border-signal/40 bg-signal/15 text-signal' : 'border-line text-ink-400 hover:text-ink-200')}>
             {p === 'all' ? t('sig.filter.all') : t(`pillar.${p}`)}
           </button>
         ))}
@@ -45,7 +45,7 @@ export function Signals({ r, selected, onSelect }: { r: AnalysisResult; selected
                   <DivergeBar v={s.aiScore} />
                   {s.region && (
                     <button onClick={() => { onSelect(active ? null : s); document.getElementById('evidence')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }}
-                      className={cx('inline-flex items-center gap-1 rounded-md border px-2 py-0.5 transition', active ? 'border-ai/40 bg-ai-soft text-ai' : 'border-white/10 hover:text-ink-100')}>
+                      className={cx('inline-flex items-center gap-1 rounded-md border px-2 py-0.5 transition', active ? 'border-ai/40 bg-ai-soft text-ai' : 'border-line hover:text-ink-100')}>
                       <Icon name="scan" className="h-3 w-3" />{s.region.label ?? 'region'}
                     </button>
                   )}

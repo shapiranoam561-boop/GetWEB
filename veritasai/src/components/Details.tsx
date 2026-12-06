@@ -30,7 +30,7 @@ export function Providers({ r }: { r: AnalysisResult }) {
       <div className="space-y-2 p-5 text-[12.5px]">
         {r.providers.length === 0 && <p className="text-ink-400">{t('prov.none')}</p>}
         {r.providers.map((p) => (
-          <div key={p.providerId} className="flex items-center justify-between gap-3 rounded-lg border border-white/[0.07] px-3 py-2">
+          <div key={p.providerId} className="flex items-center justify-between gap-3 rounded-lg border border-line px-3 py-2">
             <span className="text-ink-200">{p.providerName}</span>
             {p.ok ? <Chip tone="signal">{t('prov.ok')} {Math.round((p.aiProbability ?? 0) * 100)}%</Chip> : <Chip tone="ai" className="max-w-[60%] truncate">{p.error}</Chip>}
           </div>

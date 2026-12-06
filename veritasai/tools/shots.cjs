@@ -10,7 +10,7 @@ const out = process.argv[2]; const base = process.argv[3] || 'http://127.0.0.1:4
   await p.waitForTimeout(800);
   await p.screenshot({ path: `${out}/01-landing.png` });
   const run = async (id, shot, full) => {
-    await p.click(`[data-testid=sample-${id}]`);
+    await p.selectOption("[data-testid=sample-select]", id);
     await p.waitForSelector('[data-testid=result]', { timeout: 60000 });
     await p.waitForTimeout(900);
     const v = await p.$eval('[data-testid=verdict-badge]', (e) => e.dataset.verdict);

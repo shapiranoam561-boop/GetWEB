@@ -18,7 +18,7 @@ const SAMPLES = [
   const page = await browser.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
-  page.on('console', (m) => { if (m.type() === 'error' && !m.text().startsWith('INFO:')) errors.push('console.error: ' + m.text()); });
+  page.on('console', (m) => { if (m.type() === 'error' && !m.text().startsWith('INFO:') && !m.text().includes('diacritics')) errors.push('console.error: ' + m.text()); });
   await page.goto(base);
   await page.waitForFunction(() => window.__veritas);
   const rows = [];

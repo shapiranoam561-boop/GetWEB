@@ -7,14 +7,14 @@ import { Progress } from './components/Progress';
 import { Settings } from './components/Settings';
 import { Signals } from './components/Signals';
 import { Traces } from './components/Traces';
-import { Upload } from './components/Upload';
+import { Dropzone } from './components/Upload';
 import { PillarBars, VerdictCard } from './components/Verdict';
 import { Icon } from './components/ui';
 import { LangContext, translate, type Lang } from './i18n';
-import { analyzeFile, kindOf } from './lib/engine';
+import { analyzeFile, kindOf, refuse, ACCEPT } from './lib/engine';
 import { configuredProviders } from './lib/providers';
-import { mimeOf, SAMPLES, type Sample } from './lib/samples';
-import type { AnalysisResult, Signal } from './lib/types';
+import { mimeOf, type Sample } from './lib/samples';
+import type { AnalysisResult, Sensitivity, Signal } from './lib/types';
 
 export default function App() {
   const [lang, setLang] = useState<Lang>(() => (localStorage.getItem('veritas.lang') as Lang) || (navigator.language.startsWith('he') ? 'he' : 'en'));
@@ -26,6 +26,8 @@ export default function App() {
   const [settings, setSettings] = useState(false);
   const [, bump] = useState(0);
   const running = useRef(false);
+  const input = useRef<HTMLInputElement>(null);
+  const [sens, setSens] = useState<Sensitivity>(() => (localStorage.getItem('veritas.sens') as Sensitivity) || 'balanced');
 
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -39,14 +41,14 @@ export default function App() {
     running.current = true; setError(null); setSelected(null);
     setBusy({ name: file.name, stage: 'stage.metadata', pct: 1 });
     try {
-      const res = await analyzeFile(file, { sampleOf, progress: (stage, pct) => setBusy({ name: file.name, stage, pct }) });
+      const res = await analyzeFile(file, { sampleOf, sensitivity: sens, progress: (stage, pct) => setBusy({ name: file.name, stage, pct }) });
       setCurrent(res); setHistory((h) => [res, ...h]);
-      setTimeout(() => document.getElementById('verdict')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+      window.scrollTo({ top: 0 });
     } catch (e) {
       console.error('[VeritasAI] analysis failed', e);
       setError((e as Error).message || String(e));
     } finally { running.current = false; setBusy(null); }
-  }, []);
+  }, [sens]);
 
   const onFiles = useCallback(async (files: File[]) => {
     for (const f of files) {
@@ -64,6 +66,19 @@ export default function App() {
     } catch (e) { setError((e as Error).message); }
   }, [run, lang]);
 
+  const onSens = (m: Sensitivity) => {
+    setSens(m); localStorage.setItem('veritas.sens', m);
+    if (current) { const nr = { ...refuse(current, m), id: current.id }; setCurrent(nr); setHistory((h) => h.map((x) => (x.id === nr.id ? nr : x))); }
+  };
+
+  // page-wide drop target so the compact header needs no big dropzone
+  useEffect(() => {
+    const over = (e: DragEvent) => e.preventDefault();
+    const drop = (e: DragEvent) => { e.preventDefault(); if (e.dataTransfer?.files.length && !running.current) void onFiles(Array.from(e.dataTransfer.files)); };
+    window.addEventListener('dragover', over); window.addEventListener('drop', drop);
+    return () => { window.removeEventListener('dragover', over); window.removeEventListener('drop', drop); };
+  }, [onFiles]);
+
   const exportJson = () => {
     const data = history.map((r) => ({ name: r.info.name, verdict: r.verdict, aiPercent: r.aiPercent, realPercent: r.realPercent, confidence: r.confidence, mode: r.mode, pillars: Object.fromEntries(Object.entries(r.pillars).map(([k, v]) => [k, v.applicable ? v.aiPercent : null])), signals: r.signals.filter((s) => s.assessed).map((s) => ({ id: s.id, aiScore: +s.aiScore.toFixed(3), weight: +s.weight.toFixed(3), measurement: s.measurement })) }));
     const a = document.createElement('a');
@@ -74,16 +89,11 @@ export default function App() {
   const { t } = ctx;
   return (
     <LangContext.Provider value={ctx}>
-      <div className="min-h-screen bg-obsidian-950 text-ink-200 antialiased [background-image:radial-gradient(80%_50%_at_50%_-10%,rgba(106,168,255,.10),transparent),linear-gradient(rgba(255,255,255,.02)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,.02)_1px,transparent_1px)] [background-size:auto,44px_44px,44px_44px]">
-        <Header hybrid={configuredProviders().length > 0} onSettings={() => setSettings(true)} onHome={() => { setCurrent(null); setError(null); }} busy={!!busy} />
-        <main className="mx-auto max-w-[1320px] space-y-8 px-5 pb-20 pt-10">
-          {!current && !busy && (
-            <section className="mx-auto max-w-3xl text-center">
-              <h1 className="bg-gradient-to-b from-white to-ink-300 bg-clip-text text-4xl font-bold tracking-tight text-transparent sm:text-5xl">{t('app.title')}</h1>
-              <p className="mx-auto mt-4 max-w-2xl text-[15px] leading-relaxed text-ink-400">{t('app.subtitle')}</p>
-            </section>
-          )}
-
+      <div className="min-h-screen bg-obsidian-950 text-ink-200 antialiased">
+        <input ref={input} type="file" accept={ACCEPT} multiple hidden data-testid="file-input" onChange={(e) => { const f = Array.from(e.target.files ?? []); e.target.value = ''; if (f.length) void onFiles(f); }} />
+        <Header hybrid={configuredProviders().length > 0} busy={!!busy} sens={sens} onSens={onSens} onSample={onSample}
+          onPick={() => input.current?.click()} onSettings={() => setSettings(true)} onHome={() => { setCurrent(null); setError(null); }} />
+        <main className="mx-auto max-w-[1240px] space-y-6 px-5 pb-16 pt-8">
           {error && (
             <div role="alert" data-testid="error" className="mx-auto flex max-w-3xl items-start gap-3 rounded-xl border border-ai/30 bg-ai-soft p-4 text-sm text-ink-100">
               <Icon name="alert" className="mt-0.5 h-4 w-4 shrink-0 text-ai" />
@@ -93,34 +103,53 @@ export default function App() {
           )}
 
           {busy && <Progress {...busy} />}
+          {!busy && !current && <div className="pt-10"><Dropzone onPick={() => input.current?.click()} onFiles={onFiles} /></div>}
 
           {current && !busy && (
             <div className="animate-fadeUp space-y-6" data-testid="result" data-verdict={current.verdict}>
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="min-w-0"><h2 className="truncate text-xl font-semibold text-ink-100">{current.info.name}</h2></div>
-                <button onClick={() => { setCurrent(null); setSelected(null); }} className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-4 py-2 text-sm text-ink-100 hover:bg-white/10"><Icon name="upload" className="h-4 w-4" />{t('action.new')}</button>
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="min-w-0 truncate text-sm font-medium text-ink-300">{current.info.name}</h2>
+                <button onClick={() => { setCurrent(null); setSelected(null); }} className="inline-flex shrink-0 items-center gap-1.5 text-xs text-ink-400 hover:text-ink-100"><Icon name="upload" className="h-3.5 w-3.5" />{t('action.new')}</button>
               </div>
-              <VerdictCard r={current} />
-              <PillarBars r={current} />
-              <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-                <div className="space-y-6" id="evidence">
-                  <Evidence r={current} selected={selected} />
+              <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+                <Evidence r={current} selected={selected} />
+                <VerdictCard r={current} />
+              </div>
+
+              <Collapse title={t('ui.technical')} testid="technical">
+                <div className="space-y-6 pt-4">
+                  <PillarBars r={current} />
+                  <Notes r={current} />
                   <Traces r={current} />
+                  <Signals r={current} selected={selected} onSelect={setSelected} />
                   <div className="grid gap-6 sm:grid-cols-2"><Details r={current} /><Providers r={current} /></div>
                 </div>
-                <div className="space-y-6"><Notes r={current} /><Signals r={current} selected={selected} onSelect={setSelected} /></div>
-              </div>
+              </Collapse>
             </div>
           )}
 
-          {!busy && !current && <Upload onFiles={onFiles} onSample={onSample} disabled={!!busy} />}
-          {current && !busy && <Upload onFiles={onFiles} onSample={onSample} disabled={false} />}
-
-          <History items={history} currentId={current?.id} onOpen={(r) => { setCurrent(r); setSelected(null); window.scrollTo({ top: 0, behavior: 'smooth' }); }} onClear={() => { setHistory([]); setCurrent(null); }} onExport={exportJson} />
-          <footer className="pt-4 text-center text-xs text-ink-500">{t('footer')} · {SAMPLES.length} samples</footer>
+          {history.length > 0 && (
+            <Collapse title={`${t('ui.history')} · ${history.length}`} testid="history-toggle">
+              <div className="pt-4">
+                <History items={history} currentId={current?.id} onOpen={(r) => { setCurrent(r); setSelected(null); window.scrollTo({ top: 0, behavior: 'smooth' }); }} onClear={() => { setHistory([]); setCurrent(null); }} onExport={exportJson} />
+              </div>
+            </Collapse>
+          )}
+          <footer className="pt-6 text-center text-xs text-ink-500">{t('footer')}</footer>
         </main>
         {settings && <Settings onClose={() => setSettings(false)} onSaved={() => bump((n) => n + 1)} />}
       </div>
     </LangContext.Provider>
+  );
+}
+
+function Collapse({ title, children, testid }: { title: string; children: React.ReactNode; testid: string }) {
+  return (
+    <details className="group rounded-xl border border-line bg-obsidian-850 px-5 py-3.5 open:pb-5" data-testid={testid}>
+      <summary className="flex cursor-pointer list-none items-center justify-between text-sm font-medium text-ink-300 marker:hidden hover:text-ink-100">
+        {title}<span className="text-ink-500 transition group-open:rotate-180">⌄</span>
+      </summary>
+      {children}
+    </details>
   );
 }

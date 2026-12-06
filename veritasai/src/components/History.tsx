@@ -9,8 +9,8 @@ export function History({ items, currentId, onOpen, onClear, onExport }: { items
   return (
     <Panel id="history" title={`${t('hist.title')}${items.length ? ` · ${items.length}` : ''}`} right={items.length > 0 && (
       <div className="flex gap-1.5">
-        <button onClick={onExport} className="inline-flex items-center gap-1 rounded-md border border-white/10 px-2 py-1 text-[11px] text-ink-300 hover:text-ink-100"><Icon name="download" className="h-3 w-3" />{t('action.export')}</button>
-        <button onClick={onClear} className="inline-flex items-center gap-1 rounded-md border border-white/10 px-2 py-1 text-[11px] text-ink-300 hover:text-ai"><Icon name="trash" className="h-3 w-3" />{t('hist.clear')}</button>
+        <button onClick={onExport} className="inline-flex items-center gap-1 rounded-md border border-line px-2 py-1 text-[11px] text-ink-300 hover:text-ink-100"><Icon name="download" className="h-3 w-3" />{t('action.export')}</button>
+        <button onClick={onClear} className="inline-flex items-center gap-1 rounded-md border border-line px-2 py-1 text-[11px] text-ink-300 hover:text-ai"><Icon name="trash" className="h-3 w-3" />{t('hist.clear')}</button>
       </div>)}>
       {items.length === 0 ? <p className="px-5 py-8 text-center text-sm text-ink-500">{t('hist.empty')}</p> : (
         <div className="overflow-x-auto">
@@ -21,9 +21,9 @@ export function History({ items, currentId, onOpen, onClear, onExport }: { items
                 const match = r.sampleOf ? (r.sampleOf.expected === 'ai' ? r.verdict === 'ai' : r.verdict === 'authentic') : undefined;
                 const wrong = r.sampleOf && ((r.sampleOf.expected === 'ai' && r.verdict === 'authentic') || (r.sampleOf.expected === 'authentic' && r.verdict === 'ai'));
                 return (
-                  <tr key={r.id} onClick={() => onOpen(r)} className={cx('cursor-pointer transition hover:bg-white/[0.04]', r.id === currentId && 'bg-signal/[0.06]')} data-verdict={r.verdict}>
+                  <tr key={r.id} onClick={() => onOpen(r)} className={cx('cursor-pointer transition hover:bg-obsidian-850', r.id === currentId && 'bg-signal/[0.06]')} data-verdict={r.verdict}>
                     <td className="w-14 py-2.5 ps-5">
-                      <span className="grid h-10 w-10 place-items-center overflow-hidden rounded-md border border-white/10 bg-obsidian-800 text-ink-500">
+                      <span className="grid h-10 w-10 place-items-center overflow-hidden rounded-md border border-line bg-obsidian-800 text-ink-500">
                         {thumb ? <img src={thumb} alt="" className="h-full w-full object-cover" /> : <Icon name="audio" />}
                       </span>
                     </td>

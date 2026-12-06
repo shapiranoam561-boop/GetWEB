@@ -36,6 +36,15 @@ Providers live in `src/lib/providers/index.ts` (add a class implementing `Detect
 **Heuristic mode** to **Live API + on-device**; API failures degrade gracefully with a note. Hybrid = 0.75·API + 0.25·local.
 Reality Defender and other async APIs: implement the polling flow inside your custom endpoint / proxy provider.
 
+## Avoiding false positives on real photos
+
+Provenance is weighed before pixels, and pixel statistics need *independent* agreement before they can call a photo AI:
+
+1. **Metadata** (JPEG APP1/EXIF/XMP, PNG text chunks, WEBP RIFF, MP4 atoms, C2PA/JUMBF). Rich camera EXIF (Apple/Samsung/Canon/Sony/Nikon make+model, lens, f-number, ISO, exposure, GPS, MakerNote) is strong proof of a real capture; generator parameters / `trainedAlgorithmicMedia` / Midjourney, DALL·E, SD, ComfyUI, Firefly, Flux, Imagen, Sora, Runway, Kling tags are definitive AI.
+2. **Margin OCR** (tesseract.js, English + Hebrew) reads corner/edge strips: "Shot on iPhone", date stamps → authentic; "Made with AI", "הוכן באמצעות AI", Midjourney/DALL·E/Gemini/Runway/Sora labels → AI.
+3. **Burden of proof.** Signals are grouped into independent families (periodic up-sampling, smoothness, consistency, face geometry, temporal, audio). With no provenance: zero strong families → score ×0.4, one family → capped, two or more → full pooling. Smoothing / compression / HDR alone therefore never reaches "AI". JPEG quality is estimated from the quantisation table so social-media re-encodes do not read as "missing sensor noise".
+4. **Sensitivity** — *Balanced · social-media tolerant* (default) or *Strict forensic* (header toggle; re-fuses instantly without re-scanning).
+
 ## Samples & verification
 `tools/make_samples.py` builds `public/samples`. *Authentic* items are untouched real media (NASA portrait, scikit-learn
 photos, imageio cockatoo clip, recorded speech). *AI* items are **procedural fixtures** carrying known generator artefacts —

@@ -22,7 +22,7 @@ const upstream = http.createServer((req, res) => {
   const badge = await p.textContent('[data-testid=mode-badge]');
   console.log('header badge:', badge);
   // real photo: heuristics say ~37% AI, the mock detector says 93% -> hybrid must move toward the API
-  await p.click('[data-testid=sample-real-portrait]');
+  await p.selectOption('[data-testid=sample-select]', 'real-portrait');
   await p.waitForSelector('[data-testid=result]', { timeout: 60000 });
   await p.waitForTimeout(500);
   const ai = +(await p.textContent('[data-testid=pct-ai]'));
@@ -33,7 +33,7 @@ const upstream = http.createServer((req, res) => {
   // failure path: kill upstream -> proxy 502 -> UI must degrade to local result with a note
   await new Promise((r) => upstream.close(r));
   await p.click('text=New scan');
-  await p.click('[data-testid=sample-real-temple]');
+  await p.selectOption('[data-testid=sample-select]', 'real-temple');
   await p.waitForSelector('[data-testid=result]', { timeout: 60000 });
   await p.waitForTimeout(500);
   const ai2 = +(await p.textContent('[data-testid=pct-ai]'));

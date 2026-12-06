@@ -55,14 +55,14 @@ export function Evidence({ r, selected }: { r: AnalysisResult; selected?: Signal
       </div>}>
       <div className="p-4 sm:p-5">
         {tabs.length > 1 && (
-          <div className="mb-4 inline-flex rounded-lg border border-white/10 bg-white/[0.03] p-0.5" role="tablist">
+          <div className="mb-4 inline-flex rounded-lg border border-line bg-obsidian-850 p-0.5" role="tablist">
             {tabs.map((x) => (
               <button key={x} role="tab" aria-selected={tab === x} onClick={() => setTab(x)} className={cx('rounded-md px-3 py-1.5 text-xs font-medium transition', tab === x ? 'bg-signal/20 text-signal' : 'text-ink-400 hover:text-ink-200')}>{t(`ev.${x}`)}</button>
             ))}
           </div>
         )}
 
-        <div className="grid place-items-center rounded-xl border border-white/[0.06] bg-[conic-gradient(at_50%_50%,#0b0f17_25%,#0e131d_0_50%,#0b0f17_0_75%,#0e131d_0)] [background-size:20px_20px] p-3">
+        <div className="grid place-items-center rounded-xl border border-line bg-obsidian-950 [background-size:20px_20px] p-3">
           {showMedia ? (
             <div className="relative inline-block max-w-full select-none" onMouseMove={onMove} onMouseLeave={() => setPos(null)} style={{ cursor: loupe && tab === 'original' ? 'crosshair' : 'default' }}>
               {isVideo && tab === 'original' ? (
@@ -73,10 +73,10 @@ export function Evidence({ r, selected }: { r: AnalysisResult; selected?: Signal
               {tab === 'original' && overlay && (
                 <svg className="pointer-events-none absolute inset-0 h-full w-full" viewBox="0 0 1 1" preserveAspectRatio="none">
                   {(isVideo ? frame?.oval : r.frames[0]?.oval) && (
-                    <polygon points={(isVideo ? frame?.oval : r.frames[0]?.oval)!.map((p) => p.join(',')).join(' ')} fill="rgba(106,168,255,.08)" stroke="#6aa8ff" strokeWidth="0.003" strokeDasharray="0.01 0.006" vectorEffect="non-scaling-stroke" style={{ strokeWidth: 1.5 }} />
+                    <polygon points={(isVideo ? frame?.oval : r.frames[0]?.oval)!.map((p) => p.join(',')).join(' ')} fill="rgba(106,168,255,.08)" stroke="#3B82F6" strokeWidth="0.003" strokeDasharray="0.01 0.006" vectorEffect="non-scaling-stroke" style={{ strokeWidth: 1.5 }} />
                   )}
                   {regions.map((g, i) => (
-                    <rect key={i} x={g.x} y={g.y} width={g.w} height={g.h} fill="rgba(255,90,110,.12)" stroke="#ff5a6e" vectorEffect="non-scaling-stroke" style={{ strokeWidth: 2 }} />
+                    <rect key={i} x={g.x} y={g.y} width={g.w} height={g.h} fill="rgba(255,90,110,.12)" stroke="#EF4444" vectorEffect="non-scaling-stroke" style={{ strokeWidth: 2 }} />
                   ))}
                 </svg>
               )}
@@ -84,7 +84,7 @@ export function Evidence({ r, selected }: { r: AnalysisResult; selected?: Signal
                 <span key={i} className="pointer-events-none absolute rounded bg-ai px-1.5 py-0.5 text-[10px] font-semibold text-white" style={{ left: `${g.x * 100}%`, top: `calc(${g.y * 100}% - 18px)` }}>{g.label}</span>
               ))}
               {loupe && (
-                <div data-testid="loupe" className="pointer-events-none absolute z-10 overflow-hidden rounded-full border-2 border-signal shadow-2xl shadow-black/60" style={{ width: LOUPE, height: LOUPE, left: (pos?.x ?? 0) - LOUPE / 2, top: (pos?.y ?? 0) - LOUPE - 18, display: pos ? 'block' : 'none' }}>
+                <div data-testid="loupe" className="pointer-events-none absolute z-10 overflow-hidden rounded-full border-2 border-signal  shadow-black/60" style={{ width: LOUPE, height: LOUPE, left: (pos?.x ?? 0) - LOUPE / 2, top: (pos?.y ?? 0) - LOUPE - 18, display: pos ? 'block' : 'none' }}>
                   <canvas ref={canvas} width={LOUPE} height={LOUPE} />
                   <span className="absolute inset-0 m-auto h-1 w-1 rounded-full bg-signal/80" />
                 </div>
@@ -107,12 +107,12 @@ export function Evidence({ r, selected }: { r: AnalysisResult; selected?: Signal
           <div className="mt-4 space-y-3" data-testid="scrubber">
             <div className="flex items-center gap-3">
               <span className="font-mono text-xs text-ink-400">{t('ev.frame')} {fi + 1}/{r.frames.length}</span>
-              <input type="range" min={0} max={r.frames.length - 1} value={fi} onChange={(e) => setFi(+e.target.value)} className="h-1 flex-1 cursor-pointer accent-[#6aa8ff]" aria-label={t('ev.frame')} />
+              <input type="range" min={0} max={r.frames.length - 1} value={fi} onChange={(e) => setFi(+e.target.value)} className="h-1 flex-1 cursor-pointer accent-[#3B82F6]" aria-label={t('ev.frame')} />
               <span className="font-mono text-xs text-ink-400">{frame?.time.toFixed(2)}s</span>
             </div>
             <div className="flex gap-1 overflow-x-auto pb-1">
               {r.frames.map((f, i) => (
-                <button key={f.index} onClick={() => setFi(i)} className={cx('relative h-11 shrink-0 overflow-hidden rounded border transition', i === fi ? 'border-signal ring-1 ring-signal' : 'border-white/10 opacity-70 hover:opacity-100')} aria-label={`${t('ev.frame')} ${i + 1}`}>
+                <button key={f.index} onClick={() => setFi(i)} className={cx('relative h-11 shrink-0 overflow-hidden rounded border transition', i === fi ? 'border-signal ring-1 ring-signal' : 'border-line opacity-70 hover:opacity-100')} aria-label={`${t('ev.frame')} ${i + 1}`}>
                   <img src={f.url} alt="" className="h-full w-auto" />
                   {f.oval && <span className="absolute bottom-0.5 end-0.5 h-1.5 w-1.5 rounded-full bg-signal" />}
                 </button>
@@ -129,7 +129,7 @@ export function Evidence({ r, selected }: { r: AnalysisResult; selected?: Signal
 
 function Toggle({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
-    <button onClick={onClick} aria-pressed={on} className={cx('inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-medium transition', on ? 'border-signal/40 bg-signal/15 text-signal' : 'border-white/10 text-ink-400 hover:text-ink-200')}>
+    <button onClick={onClick} aria-pressed={on} className={cx('inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-medium transition', on ? 'border-signal/40 bg-signal/15 text-signal' : 'border-line text-ink-400 hover:text-ink-200')}>
       <Icon name="eye" className="h-3 w-3" />{children}
     </button>
   );
