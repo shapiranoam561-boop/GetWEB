@@ -15,7 +15,7 @@ export function getLandmarker(): Promise<FaceLandmarker | null> {
     landmarkerP = (async () => {
       try {
         const wasm = new URL('mediapipe/wasm', document.baseURI).href;
-        const model = new URL('mediapipe/face_landmarker.task', document.baseURI).href;
+        const model = new URL('mediapipe/face_landmarker.task.txt', document.baseURI).href;
         const fileset = await FilesetResolver.forVisionTasks(wasm);
         return await FaceLandmarker.createFromOptions(fileset, {
           baseOptions: { modelAssetPath: model, delegate: 'CPU' },
