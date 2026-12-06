@@ -10,6 +10,8 @@ const SAMPLES = [
   ['ai-portrait-sdmeta.png', 'ai'], ['ai-portrait-stripped.png', 'ai'], ['ai-landscape.png', 'ai'],
   ['deepfake-composite.jpg', 'ai'], ['ai-voice.wav', 'ai'], ['ai-video-fixture.webm', 'ai'],
   ['real-portrait-pan.webm', 'authentic'],
+  ['real-iphone-portrait.jpg', 'authentic'], ['real-iphone-hdr-smoothed.jpg', 'authentic'], ['real-social-stripped.jpg', 'authentic'], ['real-lowlight-samsung.jpg', 'authentic'], ['real-shot-on-iphone.jpg', 'authentic'],
+  ['ai-portrait-badge.png', 'ai'], ['ai-portrait-badge-he.png', 'ai'],
 ];
 (async () => {
   const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });

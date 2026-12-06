@@ -14,6 +14,8 @@ export interface VideoAnalysis {
   fps?: number;
   sampledFps: number;
   keyCanvas?: HTMLCanvasElement;
+  /** two larger frames (middle + last) for margin OCR */
+  ocrCanvases: HTMLCanvasElement[];
 }
 
 function seek(v: HTMLVideoElement, t: number): Promise<void> {
@@ -153,6 +155,16 @@ export async function analyzeVideo(
     progress('stage.frames', 6 + (i / nFrames) * 60);
   }
 
+  const ocrCanvases: HTMLCanvasElement[] = [];
+  for (const at of [dur * 0.5, Math.max(0, dur - 0.15)]) {
+    try {
+      await seek(v, at);
+      const sc = Math.min(1, 1280 / vw);
+      const [oc, ox] = canvasFrom(Math.round(vw * sc), Math.round(vh * sc));
+      ox.drawImage(v, 0, 0, oc.width, oc.height);
+      ocrCanvases.push(oc);
+    } catch { /* ignore */ }
+  }
   const signals: Signal[] = [];
   const t = 'temporal' as const;
   progress('stage.temporal', 70);
@@ -206,5 +218,5 @@ export async function analyzeVideo(
     series.push({ label: 'blink', values: faceFrames.map((f) => (f.det ? (f.det.blend.eyeBlinkLeft + f.det.blend.eyeBlinkRight) / 2 : 0)) });
     series.push({ label: 'jaw-open', values: faceFrames.map((f) => (f.det ? f.det.blend.jawOpen : 0)) });
   }
-  return { signals, frames, series, width: vw, height: vh, duration: dur, sampledFps, keyCanvas, fps: undefined };
+  return { signals, frames, series, width: vw, height: vh, duration: dur, sampledFps, keyCanvas, ocrCanvases, fps: undefined };
 }

@@ -1,5 +1,5 @@
 import { clamp, splitPercent } from './math';
-import type { MediaKind, Pillar, PillarResult, ProviderOutcome, Signal, Verdict } from './types';
+import type { AnalysisResult, MediaKind, Pillar, PillarResult, ProviderOutcome, Sensitivity, Signal, Verdict } from './types';
 
 export const PILLARS: Pillar[] = ['face', 'audio', 'visual', 'temporal'];
 const PILLAR_WEIGHT: Record<Pillar, number> = { visual: 1.0, face: 0.85, temporal: 0.85, audio: 0.65 };
@@ -8,9 +8,23 @@ const logit = (p: number) => Math.log(p / (1 - p));
 const sigmoid = (z: number) => 1 / (1 + Math.exp(-z));
 
 /**
- * Evidence pooling in log-odds space. Each signal contributes w·logit(score); contributions add (naive-Bayes style) but are
- * damped by sqrt(1+Σw) because forensic signals are correlated. "Looks natural" signals are down-weighted (×0.75): the
- * absence of an artefact is weaker evidence than its presence, since a generator can simply not leave that artefact.
+ * Signals that measure the SAME physical phenomenon share a family. Smartphone denoising, beauty smoothing, HDR fusion and
+ * social-media re-encoding all move the whole "smooth" family together, so they can never count as independent proof.
+ */
+const FAMILY: Record<string, string> = {
+  'spectral.peaks': 'periodic', 'spectral.rolloff': 'smooth', 'noise.level': 'smooth', 'texture.plastic': 'smooth', 'face.skin': 'smooth', 'face.noiseMismatch': 'smooth',
+  'noise.uniformity': 'consistency', 'compression.ela': 'consistency',
+  'face.catchlight': 'geometry', 'face.iris': 'geometry', 'face.lighting': 'geometry', 'face.neck': 'geometry',
+  'temporal.flicker': 'temporal', 'temporal.texture': 'temporal', 'temporal.warp': 'temporal', 'temporal.blur': 'temporal', 'face.identity': 'temporal', 'face.jitter': 'temporal',
+  'face.blink': 'blink', 'face.lipsync': 'lipsync',
+  'audio.cutoff': 'a-cutoff', 'audio.pitch': 'a-pitch', 'audio.roomtone': 'a-room', 'audio.dynamics': 'a-dyn',
+  'watermark.aibrand': 'wm',
+};
+export const familyOf = (id: string) => FAMILY[id] ?? id;
+
+/**
+ * Evidence pooling in log-odds space. Contributions add (naive-Bayes style) but are damped by sqrt(1+Σw) because forensic
+ * signals are correlated. "Looks natural" signals are down-weighted (×0.75): absence of an artefact is weaker evidence than its presence.
  */
 export function pool(signals: Signal[]): { p: number; mass: number } {
   const act = signals.filter((s) => s.assessed && s.weight > 0);
@@ -32,9 +46,11 @@ export interface Fused {
   pillars: Record<Pillar, PillarResult>;
   localP: number;
   notes: string[];
+  rule: AnalysisResult['rule'];
+  strongFamilies: string[];
 }
 
-export function fuse(signals: Signal[], providers: ProviderOutcome[], kind: MediaKind): Fused {
+export function fuse(signals: Signal[], providers: ProviderOutcome[], kind: MediaKind, sens: Sensitivity = 'balanced'): Fused {
   const notes: string[] = [];
   const pillars = {} as Record<Pillar, PillarResult>;
   let zNum = 0, zDen = 0, massNum = 0, massDen = 0;
@@ -49,29 +65,48 @@ export function fuse(signals: Signal[], providers: ProviderOutcome[], kind: Medi
       massNum += PILLAR_WEIGHT[pl] * mass; massDen += PILLAR_WEIGHT[pl];
     }
   }
-  let pLocal = zDen ? sigmoid(zNum / zDen) : 0.5;
+  const stat = zDen ? sigmoid(zNum / zDen) : 0.5;
   const coverage = massDen ? massNum / massDen : 0;
-  const prov = signals.find((s) => s.id === 'meta.provenance');
-  const definitive = !!prov && prov.assessed && prov.aiScore >= 0.95;
-  if (definitive) { pLocal = Math.max(pLocal, 0.97); notes.push('note.definitiveProvenance'); }
+
+  // ---- independent strong families (what "multiple independent forensic indicators" means in code)
+  const strong = signals.filter((s) => s.assessed && !s.definitive && s.weight >= 0.3 && s.aiScore >= 0.8);
+  const strongFamilies = [...new Set(strong.map((s) => familyOf(s.id)))];
+  const defAi = signals.some((s) => s.assessed && s.definitive === 'ai');
+  const defReal = signals.some((s) => s.assessed && s.definitive === 'real') || signals.some((s) => s.id === 'watermark.camera' && s.assessed && s.weight >= 0.9);
+
+  let pLocal = stat, rule: Fused['rule'] = 'multi-family';
+  if (defAi) {
+    pLocal = Math.max(stat, 0.97); rule = 'definitive-ai'; notes.push('note.definitiveProvenance');
+    if (defReal) notes.push('note.conflict');
+  } else if (defReal) {
+    const visual = pillars.visual.applicable ? pillars.visual.aiPercent : 0;
+    // genuine camera hardware proof: a forged EXIF is only trusted when pixels do not independently scream synthetic
+    pLocal = strongFamilies.length >= 2 && visual >= 85 ? Math.min(stat, 0.4) : Math.max(0.02, Math.min(stat * 0.3, 0.12));
+    rule = 'definitive-real'; notes.push('note.cameraProof');
+  } else if (sens === 'balanced') {
+    // burden of proof: smoothing / compression / HDR alone never convicts a photo
+    if (strongFamilies.length === 0) { pLocal = stat * 0.4; rule = 'burden-clean'; if (stat > 0.5) notes.push('note.cleanCapped'); }
+    else if (strongFamilies.length === 1) { pLocal = Math.min(stat * 0.8, 0.55); rule = 'burden-single'; notes.push('note.oneFamily'); }
+  } else rule = 'strict';
 
   const ok = providers.filter((p) => p.ok && typeof p.aiProbability === 'number');
   let p = pLocal, mode: Fused['mode'] = 'heuristic';
   if (ok.length) {
     const api = ok.reduce((a, b) => a + (b.aiProbability as number), 0) / ok.length;
-    p = definitive ? Math.max(api, pLocal) : 0.75 * api + 0.25 * pLocal;
+    p = defAi ? Math.max(api, pLocal) : 0.75 * api + 0.25 * pLocal;
     mode = 'hybrid';
   }
-  p = clamp(p, 0.01, 0.99);
+  p = clamp(p, 0.005, 0.995);
   const { ai, real } = splitPercent(p);
   const base = Math.abs(2 * p - 1);
-  let confidence = Math.round(100 * clamp(base * (0.45 + 0.55 * clamp(coverage * 1.2))));
-  if (mode === 'heuristic' && !definitive) confidence = Math.min(confidence, 88);
-  if (definitive) confidence = Math.max(confidence, 94);
+  let confidence = Math.round(100 * clamp(base * (0.55 + 0.45 * clamp(coverage * 1.2))));
+  if (mode === 'heuristic' && !defAi && !defReal) confidence = Math.min(confidence, 90);
+  if (defAi || defReal) confidence = Math.max(confidence, defAi ? 94 : 88);
   if (mode === 'hybrid') confidence = Math.min(99, confidence + 6);
 
-  let verdict: Verdict = p >= 0.58 ? 'ai' : p <= 0.42 ? 'authentic' : 'inconclusive';
-  if (!definitive && mode === 'heuristic') {
+  const hiT = sens === 'strict' ? 0.55 : 0.58, loT = sens === 'strict' ? 0.45 : 0.42;
+  let verdict: Verdict = p >= hiT ? 'ai' : p <= loT ? 'authentic' : 'inconclusive';
+  if (!defAi && !defReal && mode === 'heuristic') {
     if (verdict === 'authentic' && coverage < 0.22) verdict = 'inconclusive';
     if (verdict === 'ai' && coverage < 0.2) verdict = 'inconclusive';
   }
@@ -83,5 +118,5 @@ export function fuse(signals: Signal[], providers: ProviderOutcome[], kind: Medi
     if (hi.length && lo.length) notes.push('note.disagree');
   }
   if (kind === 'video' && !pillars.audio.applicable) notes.push('note.noAudio');
-  return { verdict, aiPercent: ai, realPercent: real, confidence, mode, pillars, localP: pLocal, notes };
+  return { verdict, aiPercent: ai, realPercent: real, confidence, mode, pillars, localP: pLocal, notes, rule, strongFamilies };
 }

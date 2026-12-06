@@ -2,6 +2,7 @@ export type Pillar = 'face' | 'audio' | 'visual' | 'temporal';
 export type Severity = 'info' | 'low' | 'medium' | 'high';
 export type MediaKind = 'image' | 'video' | 'audio';
 export type Verdict = 'ai' | 'authentic' | 'inconclusive';
+export type Sensitivity = 'balanced' | 'strict';
 
 /** One measured forensic signal. `aiScore` is 0..1 where 0.5 is neutral. */
 export interface Signal {
@@ -20,6 +21,8 @@ export interface Signal {
   /** region of interest in normalised [0..1] image coordinates */
   region?: { x: number; y: number; w: number; h: number; label?: string };
   frameIndex?: number;
+  /** hard provenance evidence that overrides statistical pooling */
+  definitive?: 'ai' | 'real';
   /** false when the signal could not be assessed */
   assessed: boolean;
 }
@@ -74,7 +77,7 @@ export interface AnalysisResult {
   createdAt: number;
   info: MediaInfo;
   verdict: Verdict;
-  /** integer percentages that sum to exactly 100 */
+  /** percentages with one decimal that sum to exactly 100.0 */
   aiPercent: number;
   realPercent: number;
   /** 0..100 confidence in the verdict */
@@ -95,6 +98,12 @@ export interface AnalysisResult {
   previewUrl: string;
   sampleOf?: { label: string; expected: 'ai' | 'authentic' };
   notes: string[];
+  sensitivity: Sensitivity;
+  /** which decision rule produced the final probability */
+  rule: 'definitive-ai' | 'definitive-real' | 'burden-clean' | 'burden-single' | 'multi-family' | 'strict';
+  strongFamilies: string[];
+  /** OCR text found in the frame margins (if OCR ran) */
+  ocrText?: string;
   durationMs: number;
 }
 

@@ -16,6 +16,15 @@ export interface MetaFinding {
   editedBy: string[];
   format: string;
   notes: string[];
+  /** 0..1 — how much independent camera-hardware evidence the headers carry */
+  /** estimated JPEG quality (0-100) from the luminance quantisation table */
+  jpegQuality?: number;
+  cameraProof: number;
+  cameraSummary: string;
+  /** EXIF fields that contradict each other (e.g. Make=Apple with a Samsung model) */
+  exifInconsistent: boolean;
+  /** MP4/MOV camera tags such as com.apple.quicktime.model */
+  videoCameraTag?: string;
 }
 
 const GEN_RE = /\b(midjourney|dall[\s·\-_.]?e(?:[\s-]?[23])?|openai|adobe firefly|firefly|stable[\s_-]?diffusion|sdxl|comfyui|automatic1111|invokeai|novelai|leonardo\.ai|ideogram|google imagen|imagen[\s-]?\d|gemini|flux\.1|black forest labs|runwayml?|sora|pika labs|kling|luma dream machine|synthid|bing image creator|craiyon|nightcafe|dreamstudio|playground ?ai|civitai|hailuo|veo ?[23])\b/i;
@@ -28,10 +37,12 @@ const latin1 = (b: Uint8Array, s = 0, e = b.length) => {
   return out;
 };
 
+const STD_LUM_AVG = [16,11,10,16,24,40,51,61,12,12,14,19,26,58,60,55,14,13,16,24,40,57,69,56,14,17,22,29,51,87,80,62,18,22,37,56,68,109,103,77,24,35,55,64,81,104,113,92,49,64,78,87,103,121,120,101,72,92,95,98,112,100,103,99].reduce((a, b) => a + b, 0) / 64;
+
 const TAGS: Record<number, string> = {
   0x010f: 'Make', 0x0110: 'Model', 0x0131: 'Software', 0x0132: 'DateTime', 0x013b: 'Artist',
   0x8298: 'Copyright', 0x829a: 'ExposureTime', 0x829d: 'FNumber', 0x8827: 'ISO', 0x9003: 'DateTimeOriginal',
-  0x920a: 'FocalLength', 0xa434: 'LensModel', 0xa431: 'BodySerialNumber', 0x010e: 'ImageDescription',
+  0x920a: 'FocalLength', 0xa434: 'LensModel', 0xa431: 'BodySerialNumber', 0x010e: 'ImageDescription', 0x0112: 'Orientation', 0xa433: 'LensMake', 0xa432: 'LensSpecification', 0xa405: 'FocalLengthIn35mm', 0x9209: 'Flash', 0x9207: 'MeteringMode', 0x9204: 'ExposureBias', 0x9201: 'ShutterSpeedValue', 0x9202: 'ApertureValue', 0xa402: 'ExposureMode', 0x9286: 'UserComment',
 };
 
 function parseTiff(b: Uint8Array, base: number, out: Record<string, string>) {
@@ -47,6 +58,11 @@ function parseTiff(b: Uint8Array, base: number, out: Record<string, string>) {
       if (e + 12 > b.length) break;
       const tag = u16(e), type = u16(e + 2), count = u32(e + 4);
       if (tag === 0x8769 || tag === 0x8825) { visit(u32(e + 8), depth + 1); if (tag === 0x8825) out.GPS = 'present'; continue; }
+      if (tag === 0x927c) { // MakerNote: keep only a fingerprint of its header (Apple / Samsung / Google / Canon ...)
+        const o = count > 4 ? base + u32(e + 8) : e + 8;
+        out.MakerNote = latin1(b, o, Math.min(b.length, o + 12)).replace(/[^\x20-\x7e]/g, '').slice(0, 10) || `${count} bytes`;
+        continue;
+      }
       const name = TAGS[tag];
       if (!name) continue;
       const size = ({ 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 7: 1, 9: 4, 10: 8 } as Record<number, number>)[type] ?? 1;
@@ -64,7 +80,7 @@ function parseTiff(b: Uint8Array, base: number, out: Record<string, string>) {
 
 export function inspectMetadata(buf: ArrayBuffer, mime: string, name: string): MetaFinding {
   const b = new Uint8Array(buf);
-  const f: MetaFinding = { exif: {}, hasExif: false, hasCameraFields: false, c2pa: false, c2paAiAssertion: false, generatorTags: [], generationParams: false, editedBy: [], format: 'unknown', notes: [] };
+  const f: MetaFinding = { exif: {}, hasExif: false, hasCameraFields: false, c2pa: false, c2paAiAssertion: false, generatorTags: [], generationParams: false, editedBy: [], format: 'unknown', notes: [], cameraProof: 0, cameraSummary: '', exifInconsistent: false };
   const textBlobs: string[] = [];
 
   if (b[0] === 0xff && b[1] === 0xd8) {
@@ -75,6 +91,11 @@ export function inspectMetadata(buf: ArrayBuffer, mime: string, name: string): M
       if (m === 0xda || m === 0xd9) break;
       const len = (b[p + 2] << 8) | b[p + 3];
       const seg = p + 4;
+      if (m === 0xdb && f.jpegQuality === undefined && b[seg] >> 4 === 0) {
+        let sum = 0; for (let i = 0; i < 64; i++) sum += b[seg + 1 + i];
+        const scale = (100 * (sum / 64)) / STD_LUM_AVG;
+        f.jpegQuality = Math.max(1, Math.min(100, Math.round(scale > 100 ? 5000 / scale : (200 - scale) / 2)));
+      }
       if (m === 0xe1) {
         if (latin1(b, seg, seg + 6) === 'Exif\0\0') { f.hasExif = true; try { parseTiff(b, seg + 6, f.exif); } catch { /* corrupt EXIF */ } }
         else textBlobs.push(latin1(b, seg, Math.min(p + 2 + len, seg + 65536)));
@@ -140,6 +161,27 @@ export function inspectMetadata(buf: ArrayBuffer, mime: string, name: string): M
   for (const m of hay.matchAll(new RegExp(EDITOR_RE.source, 'gi'))) ed.add(m[1].toLowerCase());
   f.editedBy = [...ed];
   f.cameraMake = f.exif.Make; f.cameraModel = f.exif.Model; f.software = f.exif.Software;
+  const vt = hay.match(/com\.apple\.quicktime\.(?:make|model)|\biPhone ?[0-9]{1,2}[\w ]{0,12}|\bSM-[A-Z][0-9]{3}[A-Z0-9]?\b|\bPixel [0-9]{1,2}[\w ]{0,6}|\bGalaxy S[0-9]{1,2}[\w ]{0,6}/);
+  if (vt && f.format !== 'JPEG' && f.format !== 'PNG' && f.format !== 'WEBP') f.videoCameraTag = vt[0].trim();
   f.hasCameraFields = !!(f.exif.Make && f.exif.Model && (f.exif.ExposureTime || f.exif.FNumber || f.exif.ISO || f.exif.DateTimeOriginal));
+  // ---- camera-proof scoring: independent hardware evidence, never a single tag
+  const x = f.exif;
+  const make = (x.Make ?? '').toLowerCase(), model = (x.Model ?? '').toLowerCase();
+  const knownMake = /(apple|samsung|google|canon|nikon|sony|fujifilm|panasonic|olympus|om digital|leica|xiaomi|huawei|oppo|vivo|oneplus|motorola|lg|nokia|honor|realme|ricoh|pentax|gopro|dji|hasselblad|sigma)/.test(make);
+  const exposureFields = ['ExposureTime', 'FNumber', 'ISO', 'FocalLength'].filter((k) => x[k]).length;
+  let proof = 0;
+  if (make && model) proof += knownMake ? 0.3 : 0.15;
+  proof += Math.min(0.3, exposureFields * 0.1);
+  if (x.LensModel || x.LensSpecification || x.FocalLengthIn35mm) proof += 0.1;
+  if (x.DateTimeOriginal) proof += 0.08;
+  if (x.GPS) proof += 0.07;
+  if (x.MakerNote) proof += /apple ios/i.test(x.MakerNote) ? 0.15 : 0.1;
+  if (x.Orientation) proof += 0.03;
+  f.exifInconsistent = !!((/apple/.test(make) && model && !/(iphone|ipad|ipod|apple)/.test(model)) || (/samsung/.test(make) && model && !/(sm-|galaxy|samsung|gt-)/.test(model)) || (/google/.test(make) && model && !/(pixel|google|nexus)/.test(model)));
+  if (f.exifInconsistent) proof *= 0.3;
+  if (f.videoCameraTag) proof = Math.max(proof, 0.45);
+  f.cameraProof = Math.min(1, proof);
+  const fmtExp = (v?: string) => { const n = v ? parseFloat(v) : NaN; return n > 0 && n < 1 ? `1/${Math.round(1 / n)}s` : v ? `${v}s` : ''; };
+  f.cameraSummary = [x.Make && x.Model ? (x.Model.toLowerCase().startsWith(x.Make.toLowerCase()) ? x.Model : `${x.Make} ${x.Model}`) : f.videoCameraTag ?? '', x.LensModel, x.FNumber && `f/${x.FNumber}`, fmtExp(x.ExposureTime), x.ISO && `ISO ${x.ISO}`, x.FocalLength && `${x.FocalLength}mm`, x.GPS && 'GPS', x.MakerNote && 'MakerNote'].filter(Boolean).join(' · ');
   return f;
 }

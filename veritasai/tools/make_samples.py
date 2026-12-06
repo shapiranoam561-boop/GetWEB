@@ -164,3 +164,63 @@ subprocess.run(['ffmpeg', '-y', '-v', 'error', '-loop', '1', '-i', f'{out}/real-
                 '-vf', "scale=1536:1536,zoompan=z='1.0+0.0009*on':x='iw/2-(iw/zoom/2)+20*sin(on/40)':y='ih/2-(ih/zoom/2)':d=1:s=512x512:fps=24",
                 '-c:v', 'libvpx-vp9', '-b:v', '1000k', '-deadline', 'good', '-cpu-used', '4', '-c:a', 'libopus', '-b:a', '48k', '-shortest',
                 f'{out}/real-portrait-pan.webm'], check=True)
+
+# =====================================================================================
+# Smartphone / social-media test set (derived from the REAL portrait + REAL temple photo)
+# =====================================================================================
+from PIL import ImageDraw, ImageFont, ImageFilter
+import io
+
+FONT = '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'
+
+def camera_exif(make, model, lens, fnum, exp, iso, focal, maker_note, gps=True, dark=False):
+    ex = Image.Exif()
+    ex[0x010F] = make; ex[0x0110] = model; ex[0x0112] = 1; ex[0x0131] = '17.1.2' if make == 'Apple' else 'S918BXXU3'
+    ex[0x0132] = '2026:11:02 18:41:07'
+    sub = ex.get_ifd(0x8769)
+    sub[0x829A] = exp; sub[0x829D] = fnum; sub[0x8827] = iso; sub[0x9003] = '2026:11:02 18:41:07'
+    sub[0x920A] = focal; sub[0xA434] = lens; sub[0xA405] = 24
+    sub[0x927C] = maker_note
+    if gps:
+        g = ex.get_ifd(0x8825)
+        g[1] = 'N'; g[2] = (32.0, 4.0, 30.0); g[3] = 'E'; g[4] = (34.0, 46.0, 50.0)
+    return ex
+
+def smartphone_process(img):
+    """Smart-HDR / portrait-smoothing look: edge-preserving skin smoothing + local-contrast + sharpening."""
+    a = f32(img)
+    a = plastic(a, 1.3, 28.0)
+    out = to_img(a).filter(ImageFilter.UnsharpMask(radius=1.6, percent=70, threshold=2))
+    return out
+
+real = Image.open(f'{out}/real-portrait.jpg').convert('RGB')
+iphone_ex = camera_exif('Apple', 'iPhone 15 Pro', 'iPhone 15 Pro back triple camera 6.765mm f/1.78', 1.78, 1/120, 80, 6.765, b'Apple iOS\x00\x00\x01MM\x00\x01' + bytes(120))
+real.save(f'{out}/real-iphone-portrait.jpg', quality=93, exif=iphone_ex)
+smartphone_process(real).save(f'{out}/real-iphone-hdr-smoothed.jpg', quality=84, exif=iphone_ex)
+
+# WhatsApp / Instagram style: smoothed, downscaled, heavy JPEG, ALL metadata stripped
+w = smartphone_process(real).resize((400, 400), Image.LANCZOS)
+w.save(f'{out}/real-social-stripped.jpg', quality=62, optimize=True)
+
+# low-light Samsung shot: dark + strong luminance/chroma noise
+a = f32(real) * 0.38
+a = a + rng.standard_normal(a.shape).astype(np.float32) * 7.5 + ndi.gaussian_filter(rng.standard_normal(a.shape).astype(np.float32), (1.2, 1.2, 0)) * 4
+samsung_ex = camera_exif('samsung', 'SM-S918B', 'Samsung Galaxy S23 Ultra back camera 6.3mm f/1.7', 1.7, 1/14, 800, 6.3, b'SAMSUNG\x00' + bytes(80))
+to_img(a).save(f'{out}/real-lowlight-samsung.jpg', quality=88, exif=samsung_ex)
+
+# visible badges
+def badge(img, text, corner='br', size=0.045, fill=(255, 255, 255), font=FONT):
+    im = img.copy(); d = ImageDraw.Draw(im, 'RGBA')
+    f = ImageFont.truetype(font, max(14, int(im.width * size)))
+    tw = d.textlength(text, font=f); th = f.size
+    x = im.width - tw - 14 if corner[1] == 'r' else 14
+    y = im.height - th - 18 if corner[0] == 'b' else 10
+    d.rectangle([x - 8, y - 4, x + tw + 8, y + th + 8], fill=(0, 0, 0, 120))
+    d.text((x, y), text, fill=fill, font=f)
+    return im
+
+temple = Image.open(f'{out}/real-temple.jpg').convert('RGB')
+badge(temple, 'Shot on iPhone 15 Pro', 'bl').save(f'{out}/real-shot-on-iphone.jpg', quality=90)
+ai_img = Image.open(f'{out}/ai-portrait-stripped.png').convert('RGB')
+badge(ai_img, 'Made with AI', 'br', 0.04).save(f'{out}/ai-portrait-badge.png')
+badge(ai_img, 'נוצר באמצעות בינה מלאכותית', 'br', 0.04, font='/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf').save(f'{out}/ai-portrait-badge-he.png')

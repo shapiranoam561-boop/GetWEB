@@ -1,12 +1,13 @@
 import { analyzeAudio, decodeAudio, wavRate, type AudioAnalysis } from './analysis/audio';
 import { detectFace, faceStillSignals, ovalOf } from './analysis/face';
 import { analyzeImagePixels, provenanceSignal } from './analysis/image';
+import { ocrSignals, scanMargins, type OcrResult } from './analysis/ocr';
 import { inspectMetadata, type MetaFinding } from './analysis/metadata';
 import { canvasFrom, toGray } from './analysis/pixels';
 import { analyzeVideo, type VideoAnalysis } from './analysis/video';
 import { fuse } from './fuse';
 import { runProviders } from './providers';
-import type { AnalysisResult, FrameSample, MediaInfo, MediaKind, ProgressFn, Signal } from './types';
+import type { AnalysisResult, FrameSample, MediaInfo, MediaKind, ProgressFn, Sensitivity, Signal } from './types';
 
 export const ACCEPT = 'image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime,.mov,.mp4,.webm,.jpg,.jpeg,.png,.webp,audio/wav,audio/mpeg,audio/ogg,audio/webm,.wav,.mp3,.ogg,.m4a';
 
@@ -50,6 +51,14 @@ export interface RunOpts {
   progress?: ProgressFn;
   signal?: AbortSignal;
   sampleOf?: AnalysisResult['sampleOf'];
+  sensitivity?: Sensitivity;
+}
+
+/** Re-apply the decision rules (e.g. after the sensitivity switch) without re-running any forensics. */
+export function refuse(r: AnalysisResult, sensitivity: Sensitivity): AnalysisResult {
+  const f = fuse(r.signals, r.providers, r.info.kind, sensitivity);
+  const notes = [...f.notes, ...r.notes.filter((n) => n === 'note.noFace' || n === 'note.providerFailed' || n === 'note.edited' || n === 'note.ocrOff')];
+  return { ...r, sensitivity, verdict: f.verdict, aiPercent: f.aiPercent, realPercent: f.realPercent, confidence: f.confidence, mode: f.mode, pillars: f.pillars, rule: f.rule, strongFamilies: f.strongFamilies, notes };
 }
 
 export async function analyzeFile(file: File, opts: RunOpts = {}): Promise<AnalysisResult> {
@@ -74,6 +83,7 @@ export async function analyzeFile(file: File, opts: RunOpts = {}): Promise<Analy
   let frames: FrameSample[] = [];
   let series: AnalysisResult['series'];
   let spectrogram: string | undefined, residualUrl: string | undefined, elaUrl: string | undefined;
+  let ocr: OcrResult | null = null;
 
   try {
     if (kind === 'image') {
@@ -85,7 +95,7 @@ export async function analyzeFile(file: File, opts: RunOpts = {}): Promise<Analy
       const pxData = pxCtx.getImageData(0, 0, px.width, px.height);
       progress('stage.pixels', 20);
       const lossy = /jpe?g|webp/i.test(info.mime) || /\.(jpe?g|webp)$/i.test(file.name);
-      const ia = await analyzeImagePixels(px, px.width, px.height, pxData, toGray(pxData), lossy);
+      const ia = await analyzeImagePixels(px, px.width, px.height, pxData, toGray(pxData), lossy, meta.jpegQuality);
       signals.push(...ia.signals);
       residualUrl = ia.residualUrl;
       progress('stage.face', 60);
@@ -99,6 +109,8 @@ export async function analyzeFile(file: File, opts: RunOpts = {}): Promise<Analy
       } else notes.push('note.noFace');
       frames = [f];
       elaUrl = ia.elaUrl;
+      progress('stage.ocr', 78);
+      ocr = await scanMargins([face.canvas]);
     } else {
       // ---- audio track (video or audio file)
       let audio: AudioAnalysis | null = null;
@@ -120,6 +132,8 @@ export async function analyzeFile(file: File, opts: RunOpts = {}): Promise<Analy
         info.width = va.width; info.height = va.height; info.duration = va.duration; info.frameCount = va.frames.length; info.fps = undefined;
         info.hasAudio = !!audio;
         frames = va.frames; series = va.series;
+        progress('stage.ocr', 92);
+        ocr = await scanMargins(va.ocrCanvases);
         signals.push(...va.signals);
         // pixel forensics on a representative frame, with reduced weight (video codecs erase most fine-grained cues)
         if (va.keyCanvas) {
@@ -141,7 +155,9 @@ export async function analyzeFile(file: File, opts: RunOpts = {}): Promise<Analy
   }
 
   const providers = await providersP;
-  const fused = fuse(signals, providers, kind);
+  if (ocr) { if (ocr.available) signals.push(...ocrSignals(ocr)); else notes.push('note.ocrOff'); }
+  const sensitivity = opts.sensitivity ?? 'balanced';
+  const fused = fuse(signals, providers, kind, sensitivity);
   const cleanNotes = [...fused.notes, ...notes];
   if (providers.some((p) => !p.ok)) cleanNotes.push('note.providerFailed');
   if (meta.editedBy.length) cleanNotes.push('note.edited');
@@ -151,7 +167,7 @@ export async function analyzeFile(file: File, opts: RunOpts = {}): Promise<Analy
     id: newId(), createdAt: Date.now(), info,
     verdict: fused.verdict, aiPercent: fused.aiPercent, realPercent: fused.realPercent, confidence: fused.confidence,
     mode: fused.mode, pillars: fused.pillars, signals, providers, frames, series, spectrogram,
-    residualUrl, elaUrl, previewUrl, sampleOf: opts.sampleOf, notes: cleanNotes, durationMs: Math.round(performance.now() - t0),
+    residualUrl, elaUrl, previewUrl, sensitivity, rule: fused.rule, strongFamilies: fused.strongFamilies, ocrText: ocr?.text, sampleOf: opts.sampleOf, notes: cleanNotes, durationMs: Math.round(performance.now() - t0),
   };
   return res;
 }

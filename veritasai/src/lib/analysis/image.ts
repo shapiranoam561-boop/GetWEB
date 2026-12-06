@@ -98,7 +98,7 @@ function spectral(g: Gray, lossy: boolean): { sigs: Signal[]; raw: Record<string
   return { sigs, raw };
 }
 
-function noise(g: Gray, lossy: boolean): { sigs: Signal[]; raw: Record<string, number>; residual?: string } {
+function noise(g: Gray, lossy: boolean, qf: number): { sigs: Signal[]; raw: Record<string, number>; residual?: string } {
   const n = pow2floor(Math.min(g.w, g.h));
   const sigs: Signal[] = [], raw: Record<string, number> = {};
   if (Math.min(g.w, g.h) < 96) return { sigs: [mk('noise.level', 0.5, 0, 'info', 'n/a', 'ex.tooSmall', false)], raw };
@@ -146,7 +146,7 @@ function noise(g: Gray, lossy: boolean): { sigs: Signal[]; raw: Record<string, n
 
   if (Number.isFinite(sigma)) {
     const low = ramp(sigma, 0.4, 0.05);
-    const w = lossy ? 0.5 : 0.65;
+    const w = (lossy ? 0.5 : 0.65) * qf; // social-media re-encodes (low JPEG quality / downscaling) erase sensor noise by design
     sigs.push(mk('noise.level', 0.25 + 0.67 * low, w, low > 0.7 ? 'high' : low > 0.4 ? 'medium' : 'info',
       `σ(noise) = ${fmt(sigma, 2)} levels · flat blocks ${fmt(flatFrac * 100, 0)}%`, low > 0.4 ? 'ex.noiseLow' : 'ex.noiseNatural', true));
   } else {
@@ -156,6 +156,10 @@ function noise(g: Gray, lossy: boolean): { sigs: Signal[]; raw: Record<string, n
     const incon = ramp(cv, 1.3, 2.6);
     sigs.push(mk('noise.uniformity', 0.4 + 0.5 * incon, 0.15, incon > 0.6 ? 'medium' : 'info',
       `CV(block σ) = ${fmt(cv, 2)}${Number.isFinite(dep) ? ` · lum-dependence ${fmt(dep, 2)}` : ''}`, incon > 0.3 ? 'ex.noiseInconsistent' : 'ex.noiseConsistent', true));
+  }
+  // natural grain: sensor shot-noise grows with brightness (Poisson-Gaussian); only ever argues FOR authenticity
+  if (Number.isFinite(dep) && Number.isFinite(sigma) && sigma >= 0.45 && dep >= 0.2) {
+    sigs.push(mk('noise.grain', 0.27, 0.25, 'info', `σ rises ${fmt(dep, 2)} levels from shadows to highlights`, 'ex.grainNatural', true));
   }
   // flat-with-crisp-edges ("plastic")
   const edgeFrac = percentile(Array.from(grad), 0.97);
@@ -208,16 +212,18 @@ export function provenanceSignal(m: MetaFinding, kind: 'image' | 'video' | 'audi
   const pillar = kind === 'audio' ? 'audio' : 'visual';
   if (m.c2paAiAssertion || m.generationParams || m.generatorTags.length) {
     const what = m.c2paAiAssertion ? 'C2PA/IPTC "trainedAlgorithmicMedia"' : m.generationParams ? 'prompt/sampler parameters' : m.generatorTags.join(', ');
-    return mk('meta.provenance', 0.98, 1, 'high', what, 'ex.metaAi', true, pillar);
+    return { ...mk('meta.provenance', 0.98, 1, 'high', what, 'ex.metaAi', true, pillar), definitive: 'ai' };
   }
+  if (m.cameraProof >= 0.6) return { ...mk('meta.provenance', 0.04, 1, 'low', m.cameraSummary, 'ex.metaCameraStrong', true, pillar), definitive: 'real' };
+  if (m.cameraProof >= 0.35) return mk('meta.provenance', 0.12, 0.7, 'low', m.cameraSummary, 'ex.metaCamera', true, pillar);
   if (m.c2pa) return mk('meta.provenance', 0.3, 0.45, 'info', 'C2PA manifest present (no AI assertion)', 'ex.metaC2pa', true, pillar);
-  if (m.hasCameraFields) return mk('meta.provenance', 0.25, 0.4, 'low', `${m.cameraMake ?? ''} ${m.cameraModel ?? ''}`.trim() + ' · EXIF exposure data', 'ex.metaCamera', true, pillar);
-  if (kind === 'image') return mk('meta.provenance', 0.56, 0.15, 'info', m.hasExif ? 'EXIF without camera fields' : 'no EXIF / provenance', 'ex.metaNone', true, pillar);
+  if (m.exifInconsistent) return mk('meta.provenance', 0.6, 0.3, 'low', `${m.cameraMake} / ${m.cameraModel} — inconsistent`, 'ex.metaInconsistent', true, pillar);
+  if (kind === 'image') return mk('meta.provenance', 0.5, 0.1, 'info', m.hasExif ? 'EXIF without camera hardware fields' : 'no EXIF / provenance (typical of social-media re-encodes)', 'ex.metaNone', true, pillar);
   return mk('meta.provenance', 0.5, 0, 'info', 'no provenance tags', 'ex.metaNone', false, pillar);
 }
 
 export async function analyzeImagePixels(
-  src: CanvasImageSource, sw: number, sh: number, imgData: ImageData, g: Gray, lossyHint: boolean,
+  src: CanvasImageSource, sw: number, sh: number, imgData: ImageData, g: Gray, lossyHint: boolean, jpegQuality?: number,
 ): Promise<ImageAnalysis> {
   void imgData;
   const sample = cropGray(g, (g.w - Math.min(g.w, 512)) >> 1, (g.h - Math.min(g.h, 512)) >> 1, Math.min(g.w, 512), Math.min(g.h, 512));
@@ -225,7 +231,8 @@ export async function analyzeImagePixels(
   const jpegGrid = bk > 1.06;
   const lossy = lossyHint || jpegGrid;
   const sp = spectral(g, lossy);
-  const nz = noise(g, lossy);
+  const qf = jpegQuality === undefined ? (lossyHint ? 0.7 : 1) : jpegQuality < 80 ? 0.2 : jpegQuality < 90 ? 0.5 : 1;
+  const nz = noise(g, lossy, qf);
   let el: { sig: Signal; url?: string };
   try { el = await ela(src, sw, sh, g); } catch { el = { sig: mk('compression.ela', 0.5, 0, 'info', 'n/a', 'ex.tooSmall', false) }; }
   const sigs = [...sp.sigs, ...nz.sigs, el.sig];

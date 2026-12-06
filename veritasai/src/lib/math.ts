@@ -29,8 +29,8 @@ export const ramp = (v: number, a: number, b: number) => clamp((v - a) / (b - a)
 export const fmt = (v: number, d = 2) => (Number.isFinite(v) ? v.toFixed(d) : '—');
 export const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
-/** Largest-remainder rounding so the parts always sum to exactly 100. */
+/** One-decimal percentages that always sum to exactly 100.0. */
 export function splitPercent(ai01: number): { ai: number; real: number } {
-  const ai = Math.round(clamp(ai01) * 100);
-  return { ai, real: 100 - ai };
+  const tenths = Math.round(clamp(ai01) * 1000);
+  return { ai: tenths / 10, real: (1000 - tenths) / 10 };
 }
