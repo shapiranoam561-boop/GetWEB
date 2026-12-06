@@ -1,0 +1,56 @@
+import type { MediaKind } from './types';
+
+export interface Sample {
+  id: string;
+  file: string;
+  kind: MediaKind;
+  expected: 'ai' | 'authentic';
+  /** procedural fixture (true) vs. untouched real capture (false) */
+  fixture: boolean;
+  title: { en: string; he: string };
+  desc: { en: string; he: string };
+}
+
+export const SAMPLES: Sample[] = [
+  { id: 'ai-portrait-sdmeta', file: 'ai-portrait-sdmeta.png', kind: 'image', expected: 'ai', fixture: true,
+    title: { en: 'Diffusion portrait · prompt metadata', he: 'דיוקן דיפוזיה · מטא־דאטה של פרומפט' },
+    desc: { en: 'Plastic skin, no sensor noise, latent-grid + checkerboard spectrum, PNG "parameters" chunk.', he: 'עור פלסטי, ללא רעש חיישן, ספקטרום רשת לטנטית ושחמט, מקטע "parameters" ב-PNG.' } },
+  { id: 'ai-portrait-stripped', file: 'ai-portrait-stripped.png', kind: 'image', expected: 'ai', fixture: true,
+    title: { en: 'Diffusion portrait · metadata stripped', he: 'דיוקן דיפוזיה · ללא מטא־דאטה' },
+    desc: { en: 'Same pixels, metadata removed — must be caught by pixel forensics alone.', he: 'אותם פיקסלים בלי מטא־דאטה — חייב להיתפס על ידי פורנזיקת פיקסלים בלבד.' } },
+  { id: 'ai-landscape', file: 'ai-landscape.png', kind: 'image', expected: 'ai', fixture: true,
+    title: { en: 'Synthetic landscape', he: 'נוף סינתטי' },
+    desc: { en: 'Procedural scene with up-sampling periodicity and zero grain.', he: 'סצנה פרוצדורלית עם מחזוריות דגימת־על וללא גרעיניות.' } },
+  { id: 'deepfake-composite', file: 'deepfake-composite.jpg', kind: 'image', expected: 'ai', fixture: true,
+    title: { en: 'Face-swap composite', he: 'קומפוזיט החלפת פנים' },
+    desc: { en: 'Real photo with an over-smoothed, re-lit face pasted in; double-JPEG. A hard case.', he: 'תמונה אמיתית עם פנים מוחלקות ומוארות מחדש שהודבקו; JPEG כפול. מקרה קשה.' } },
+  { id: 'ai-video-fixture', file: 'ai-video-fixture.webm', kind: 'video', expected: 'ai', fixture: true,
+    title: { en: 'Synthetic talking-head video', he: 'סרטון דמות מדברת סינתטי' },
+    desc: { en: 'Per-frame flicker, warping background, landmark jitter + a monotone vocoder voice.', he: 'הבהוב פריים־פריים, רקע מתעוות, רעד נקודות ציון וקול vocoder מונוטוני.' } },
+  { id: 'ai-voice', file: 'ai-voice.wav', kind: 'audio', expected: 'ai', fixture: true,
+    title: { en: 'Synthetic voice (vocoder)', he: 'קול סינתטי (vocoder)' },
+    desc: { en: 'Fixed-pitch formant voice, 7.8 kHz brick-wall, digital-silence pauses.', he: 'קול פורמנטים בגובה קבוע, חיתוך חד ב-7.8 קה"ץ, הפסקות של שקט דיגיטלי.' } },
+
+  { id: 'real-portrait', file: 'real-portrait.jpg', kind: 'image', expected: 'authentic', fixture: false,
+    title: { en: 'Real portrait photograph', he: 'צילום דיוקן אמיתי' },
+    desc: { en: 'NASA public-domain photograph of a real person (JPEG q92).', he: 'צילום נחלת הכלל של נאס"א של אדם אמיתי (JPEG q92).' } },
+  { id: 'real-temple', file: 'real-temple.jpg', kind: 'image', expected: 'authentic', fixture: false,
+    title: { en: 'Real landscape photo', he: 'צילום נוף אמיתי' },
+    desc: { en: 'Untouched camera JPEG of a temple (scikit-learn sample).', he: 'JPEG ממצלמה ללא שינוי של מקדש (דוגמה של scikit-learn).' } },
+  { id: 'real-flower', file: 'real-flower.jpg', kind: 'image', expected: 'authentic', fixture: false,
+    title: { en: 'Real macro photo', he: 'צילום מאקרו אמיתי' },
+    desc: { en: 'Untouched camera JPEG of a flower.', he: 'JPEG ממצלמה ללא שינוי של פרח.' } },
+  { id: 'real-cockatoo', file: 'real-cockatoo.webm', kind: 'video', expected: 'authentic', fixture: false,
+    title: { en: 'Real footage with sound', he: 'צילום וידאו אמיתי עם קול' },
+    desc: { en: 'Genuine camera footage (cockatoo) with its original audio track — no face in frame.', he: 'צילום מצלמה אמיתי (קקדו) עם רצועת האודיו המקורית — ללא פנים בפריים.' } },
+  { id: 'real-portrait-pan', file: 'real-portrait-pan.webm', kind: 'video', expected: 'authentic', fixture: false,
+    title: { en: 'Real photo · camera move · real speech', he: 'צילום אמיתי · תנועת מצלמה · דיבור אמיתי' },
+    desc: { en: 'Real portrait with a rigid pan/zoom and a recorded human voice. Tests false positives.', he: 'דיוקן אמיתי עם פאן/זום קשיח וקול אנושי מוקלט. בודק התראות שווא.' } },
+  { id: 'real-speech', file: 'real-speech.wav', kind: 'audio', expected: 'authentic', fixture: false,
+    title: { en: 'Real recorded speech', he: 'דיבור אנושי מוקלט' },
+    desc: { en: 'Human voice recording (8 kHz narrow-band).', he: 'הקלטת קול אנושי (צר־סרט 8 קה"ץ).' } },
+];
+
+export const mimeOf = (file: string) =>
+  /\.png$/.test(file) ? 'image/png' : /\.jpe?g$/.test(file) ? 'image/jpeg' : /\.webp$/.test(file) ? 'image/webp'
+  : /\.webm$/.test(file) ? 'video/webm' : /\.mp4$/.test(file) ? 'video/mp4' : /\.wav$/.test(file) ? 'audio/wav' : 'application/octet-stream';
