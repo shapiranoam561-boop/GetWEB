@@ -73,7 +73,7 @@ export function Evidence({ r, selected }: { r: AnalysisResult; selected?: Signal
               {tab === 'original' && overlay && (
                 <svg className="pointer-events-none absolute inset-0 h-full w-full" viewBox="0 0 1 1" preserveAspectRatio="none">
                   {(isVideo ? frame?.oval : r.frames[0]?.oval) && (
-                    <polygon points={(isVideo ? frame?.oval : r.frames[0]?.oval)!.map((p) => p.join(',')).join(' ')} fill="rgba(106,168,255,.08)" stroke="#3B82F6" strokeWidth="0.003" strokeDasharray="0.01 0.006" vectorEffect="non-scaling-stroke" style={{ strokeWidth: 1.5 }} />
+                    <polygon points={(isVideo ? frame?.oval : r.frames[0]?.oval)!.map((p) => p.join(',')).join(' ')} fill="rgba(18,159,169,.10)" stroke="#129FA9" strokeWidth="0.003" strokeDasharray="0.01 0.006" vectorEffect="non-scaling-stroke" style={{ strokeWidth: 1.5 }} />
                   )}
                   {regions.map((g, i) => (
                     <rect key={i} x={g.x} y={g.y} width={g.w} height={g.h} fill="rgba(255,90,110,.12)" stroke="#EF4444" vectorEffect="non-scaling-stroke" style={{ strokeWidth: 2 }} />
@@ -84,7 +84,7 @@ export function Evidence({ r, selected }: { r: AnalysisResult; selected?: Signal
                 <span key={i} className="pointer-events-none absolute rounded bg-ai px-1.5 py-0.5 text-[10px] font-semibold text-white" style={{ left: `${g.x * 100}%`, top: `calc(${g.y * 100}% - 18px)` }}>{g.label}</span>
               ))}
               {loupe && (
-                <div data-testid="loupe" className="pointer-events-none absolute z-10 overflow-hidden rounded-full border-2 border-signal  shadow-black/60" style={{ width: LOUPE, height: LOUPE, left: (pos?.x ?? 0) - LOUPE / 2, top: (pos?.y ?? 0) - LOUPE - 18, display: pos ? 'block' : 'none' }}>
+                <div data-testid="loupe" className="pointer-events-none absolute z-10 overflow-hidden rounded-full border-2 border-signal  shadow-lift" style={{ width: LOUPE, height: LOUPE, left: (pos?.x ?? 0) - LOUPE / 2, top: (pos?.y ?? 0) - LOUPE - 18, display: pos ? 'block' : 'none' }}>
                   <canvas ref={canvas} width={LOUPE} height={LOUPE} />
                   <span className="absolute inset-0 m-auto h-1 w-1 rounded-full bg-signal/80" />
                 </div>
@@ -107,7 +107,7 @@ export function Evidence({ r, selected }: { r: AnalysisResult; selected?: Signal
           <div className="mt-4 space-y-3" data-testid="scrubber">
             <div className="flex items-center gap-3">
               <span className="font-mono text-xs text-ink-400">{t('ev.frame')} {fi + 1}/{r.frames.length}</span>
-              <input type="range" min={0} max={r.frames.length - 1} value={fi} onChange={(e) => setFi(+e.target.value)} className="h-1 flex-1 cursor-pointer accent-[#3B82F6]" aria-label={t('ev.frame')} />
+              <input type="range" min={0} max={r.frames.length - 1} value={fi} onChange={(e) => setFi(+e.target.value)} className="h-1 flex-1 cursor-pointer accent-[#129FA9]" aria-label={t('ev.frame')} />
               <span className="font-mono text-xs text-ink-400">{frame?.time.toFixed(2)}s</span>
             </div>
             <div className="flex gap-1 overflow-x-auto pb-1">

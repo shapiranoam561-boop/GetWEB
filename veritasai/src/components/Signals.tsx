@@ -18,7 +18,7 @@ export function Signals({ r, selected, onSelect }: { r: AnalysisResult; selected
   return (
     <Panel title={t('sig.title')} right={
       <label className="flex cursor-pointer items-center gap-2 text-[11px] text-ink-400">
-        <input type="checkbox" checked={showNeutral} onChange={(e) => setShowNeutral(e.target.checked)} className="accent-[#3B82F6]" />{t('sig.showInfo')}
+        <input type="checkbox" checked={showNeutral} onChange={(e) => setShowNeutral(e.target.checked)} className="accent-[#129FA9]" />{t('sig.showInfo')}
       </label>}>
       <div className="flex flex-wrap gap-1.5 border-b border-line px-5 py-3">
         {(['all', ...PILLARS] as const).map((p) => (
@@ -64,8 +64,8 @@ export function Signals({ r, selected, onSelect }: { r: AnalysisResult; selected
 function DivergeBar({ v }: { v: number }) {
   const pct = Math.abs(v - 0.5) * 100;
   return (
-    <span className="relative inline-block h-1.5 w-16 overflow-hidden rounded-full bg-white/10" title={`${Math.round(v * 100)}% AI-likelihood`}>
-      <span className="absolute inset-y-0 start-1/2 w-px bg-white/30" />
+    <span className="relative inline-block h-1.5 w-16 overflow-hidden rounded-full bg-obsidian-600" title={`${Math.round(v * 100)}% AI-likelihood`}>
+      <span className="absolute inset-y-0 start-1/2 w-px bg-ink-500/40" />
       <span className={cx('absolute inset-y-0', v >= 0.5 ? 'start-1/2 bg-ai' : 'end-1/2 bg-real')} style={{ width: `${pct}%` }} />
     </span>
   );

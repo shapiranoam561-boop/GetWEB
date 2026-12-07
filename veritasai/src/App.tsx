@@ -102,14 +102,26 @@ export default function App() {
 
   return (
     <LangContext.Provider value={ctx}>
-      <div className="min-h-screen bg-obsidian-950 pb-28 text-ink-200 antialiased">
+      <div className="min-h-screen bg-obsidian-950 pb-40 text-ink-200 antialiased">
         <input ref={input} type="file" accept={ACCEPT} hidden data-testid="file-input" onChange={(e) => { const f = Array.from(e.target.files ?? []); e.target.value = ''; onFiles(f); }} />
         <Header hybrid={configuredProviders().length > 0} busy={!!busy} sens={sens} onSens={onSens} onLab={() => setLab(true)}
           onSettings={() => setSettings(true)} onHome={clear} />
 
+        {!current && !busy && (
+          <section className="border-b border-line bg-white" data-testid="hero">
+            <div className="vx-dots mx-auto max-w-[1240px] px-5 py-9 sm:py-11">
+              <span className="inline-flex items-center gap-2 rounded-full bg-teal-soft px-3 py-1 text-xs font-semibold text-teal-dark">
+                <span className="h-1.5 w-1.5 rounded-full bg-gold" />{t('hero.kicker')}
+              </span>
+              <h1 className="mt-3 max-w-3xl text-[30px] font-extrabold leading-[1.15] tracking-tight text-navy sm:text-[40px]">{t('hero.title')}</h1>
+              <p className="mt-3 max-w-2xl text-[15px] leading-relaxed text-ink-400">{t('hero.sub')}</p>
+            </div>
+          </section>
+        )}
+
         <main className="mx-auto max-w-[1240px] space-y-5 px-5 pt-6">
           {error && (
-            <div role="alert" data-testid="error" className="flex items-start gap-3 rounded-xl border border-ai/30 bg-ai-soft p-4 text-sm text-ink-100">
+            <div role="alert" data-testid="error" className="flex items-start gap-3 rounded-2xl border border-ai/30 bg-ai-soft p-4 text-sm text-ink-100">
               <Icon name="alert" className="mt-0.5 h-4 w-4 shrink-0 text-ai" />
               <div className="flex-1"><b className="text-ai">{t('err.title')}</b><p className="mt-0.5 text-ink-300">{error}</p></div>
               <button onClick={() => setError(null)} className="text-xs text-ink-400 underline">{t('err.retry')}</button>
@@ -161,7 +173,7 @@ export default function App() {
 
 function Collapse({ title, children, testid }: { title: string; children: React.ReactNode; testid: string }) {
   return (
-    <details className="group rounded-xl border border-line bg-obsidian-850 px-5 py-3.5 open:pb-5" data-testid={testid}>
+    <details className="group rounded-2xl border border-line bg-white px-5 py-3.5 shadow-card open:pb-5" data-testid={testid}>
       <summary className="flex cursor-pointer list-none items-center justify-between text-sm font-medium text-ink-300 marker:hidden hover:text-ink-100">
         {title}<span className="text-ink-500 transition group-open:rotate-180">⌄</span>
       </summary>

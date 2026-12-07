@@ -8,10 +8,10 @@ function Spark({ label, values }: { label: string; values: number[] }) {
   const span = hi - lo || 1;
   const pts = values.map((v, i) => `${(i / Math.max(1, values.length - 1)) * W},${H - 4 - ((v - lo) / span) * (H - 8)}`).join(' ');
   return (
-    <div className="rounded-xl border border-line bg-obsidian-850 p-3">
+    <div className="rounded-2xl border border-line bg-obsidian-850 shadow-card p-3">
       <div className="mb-1 flex items-center justify-between text-[11px]"><span className="font-medium text-ink-300">{label}</span><span className="font-mono text-ink-500">{lo.toFixed(2)} – {hi.toFixed(2)}</span></div>
       <svg viewBox={`0 0 ${W} ${H}`} className="h-14 w-full" preserveAspectRatio="none" role="img" aria-label={label}>
-        <polyline points={pts} fill="none" stroke="#3B82F6" strokeWidth="1.6" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
+        <polyline points={pts} fill="none" stroke="#129FA9" strokeWidth="1.6" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
       </svg>
     </div>
   );

@@ -4,13 +4,22 @@ export default {
   theme: {
     extend: {
       colors: {
-        obsidian: { 950: '#0F1115', 900: '#0F1115', 850: '#161920', 800: '#161920', 700: '#1C2029', 600: '#262B36', 500: '#2F3542' },
-        line: '#262B36',
-        ink: { 100: '#F3F4F6', 200: '#E5E7EB', 300: '#B6BCC7', 400: '#9CA3AF', 500: '#6B7280' },
-        ai: { DEFAULT: '#EF4444', soft: 'rgba(239,68,68,.10)' },
-        real: { DEFAULT: '#10B981', soft: 'rgba(16,185,129,.10)' },
-        warn: { DEFAULT: '#9CA3AF', soft: 'rgba(156,163,175,.10)' },
-        signal: { DEFAULT: '#3B82F6', soft: 'rgba(59,130,246,.10)' },
+        // light studio surfaces (token names kept so every component re-themes in one place)
+        obsidian: { 950: '#F8FAFC', 900: '#F4F7FB', 850: '#FFFFFF', 800: '#FFFFFF', 700: '#F1F5F9', 600: '#E2E8F0', 500: '#CBD5E1' },
+        line: '#E2E8F0',
+        ink: { 100: '#162452', 200: '#1E2A4A', 300: '#3A4766', 400: '#5B6782', 500: '#7A869E' },
+        navy: { DEFAULT: '#162452', 700: '#1D2F66', 600: '#26397A', soft: 'rgba(22,36,82,.06)' },
+        teal: { DEFAULT: '#129FA9', dark: '#0E8A94', soft: 'rgba(18,159,169,.10)', ring: 'rgba(18,159,169,.28)' },
+        gold: { DEFAULT: '#F5A623', dark: '#B9770E', soft: 'rgba(245,166,35,.14)' },
+        ai: { DEFAULT: '#E0484E', soft: 'rgba(224,72,78,.09)' },
+        real: { DEFAULT: '#0E9F6E', soft: 'rgba(14,159,110,.10)' },
+        warn: { DEFAULT: '#B9770E', soft: 'rgba(245,166,35,.12)' },
+        signal: { DEFAULT: '#129FA9', soft: 'rgba(18,159,169,.10)' },
+      },
+      boxShadow: {
+        card: '0 8px 24px rgba(22, 34, 79, 0.06)',
+        lift: '0 14px 36px rgba(22, 34, 79, 0.12)',
+        pill: '0 12px 32px rgba(22, 34, 79, 0.16), 0 2px 6px rgba(22, 34, 79, 0.06)',
       },
       fontFamily: {
         sans: ['Inter', 'Heebo', 'system-ui', 'sans-serif'],

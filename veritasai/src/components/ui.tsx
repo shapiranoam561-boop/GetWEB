@@ -4,7 +4,7 @@ export const cx = (...c: (string | false | undefined | null)[]) => c.filter(Bool
 
 export function Panel({ children, className, title, right, id }: { children: ReactNode; className?: string; title?: ReactNode; right?: ReactNode; id?: string }) {
   return (
-    <section id={id} className={cx('rounded-xl border border-line bg-obsidian-850', className)}>
+    <section id={id} className={cx('rounded-2xl border border-line bg-obsidian-850 shadow-card', className)}>
       {(title || right) && (
         <header className="flex items-center justify-between gap-3 border-b border-line px-5 py-3">
           <h3 className="text-xs font-medium text-ink-400">{title}</h3>
@@ -27,7 +27,7 @@ export function Chip({ children, tone = 'neutral', className }: { children: Reac
   return <span className={cx('inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-medium', tones[tone], className)}>{children}</span>;
 }
 
-type IconName = 'shield' | 'image' | 'video' | 'audio' | 'face' | 'wave' | 'layers' | 'upload' | 'gear' | 'x' | 'alert' | 'check' | 'help' | 'scan' | 'globe' | 'trash' | 'download' | 'eye' | 'play';
+type IconName = 'shield' | 'image' | 'video' | 'audio' | 'face' | 'wave' | 'layers' | 'upload' | 'gear' | 'x' | 'alert' | 'check' | 'help' | 'scan' | 'globe' | 'trash' | 'download' | 'eye' | 'play' | 'spark' | 'tag' | 'sun' | 'search';
 const P: Record<IconName, string> = {
   shield: 'M12 3l7 3v5c0 5-3 8.5-7 10-4-1.5-7-5-7-10V6z M9 12l2 2 4-4',
   image: 'M4 5h16v14H4z M4 16l5-5 4 4 3-3 4 4 M9 9.5h.01',
@@ -48,10 +48,14 @@ const P: Record<IconName, string> = {
   download: 'M12 4v12 M7 11l5 5 5-5 M5 20h14',
   eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z M12 15a3 3 0 100-6 3 3 0 000 6z',
   play: 'M8 5l11 7-11 7z',
+  spark: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z M19 3v4 M17 5h4 M5 17v4 M3 19h4',
+  tag: 'M3 12V4h8l10 10-8 8z M7.5 7.5h.01',
+  sun: 'M12 16a4 4 0 100-8 4 4 0 000 8z M12 2v2 M12 20v2 M4.9 4.9l1.4 1.4 M17.7 17.7l1.4 1.4 M2 12h2 M20 12h2 M4.9 19.1l1.4-1.4 M17.7 6.3l1.4-1.4',
+  search: 'M11 18a7 7 0 100-14 7 7 0 000 14z M20 20l-4-4',
 };
-export function Icon({ name, className = 'h-4 w-4' }: { name: IconName; className?: string }) {
+export function Icon({ name, className = 'h-4 w-4', strokeWidth = 1.7 }: { name: IconName; className?: string; strokeWidth?: number }) {
   return (
-    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d={P[name]} />
     </svg>
   );

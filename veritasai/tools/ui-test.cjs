@@ -59,6 +59,16 @@ const ok = (n, c, d = '') => { results.push(!!c); console.log(`${c ? 'PASS' : 'F
   ok('% sums to 100', Math.abs(r.ai + r.re - 100) < 0.051);
   ok('AI signs list names the lattice fingerprint', r.found.includes('gen.grid'), r.found.join(','));
   ok('verdict word is "AI"', (await p.textContent('[data-testid=verdict-badge]')).includes('AI'));
+  ok('evidence breakdown lists 6 groups', (await p.$$('[data-testid=breakdown] [data-group]')).length === 6);
+  await p.click('[data-testid=chip-meta]');
+  await p.waitForTimeout(150);
+  const metaIds = await p.$$eval('[data-testid=signs] [data-sign]', (els) => els.map((e) => e.dataset.sign));
+  ok('#Metadata chip filters the sign list', (metaIds.length > 0 || /No checks|אין בדיקות/.test(await p.textContent('[data-testid=signs]'))) && metaIds.every((x) => /^(meta|watermark)\./.test(x)), metaIds.join(','));
+  await p.click('[data-testid=chip-signatures]');
+  await p.waitForTimeout(150);
+  const sigIds = await p.$$eval('[data-testid=signs-found] [data-sign]', (els) => els.map((e) => e.dataset.sign));
+  ok('#AI Signatures chip shows the lattice sign', sigIds.includes('gen.grid'), sigIds.join(','));
+  await p.click('[data-testid=chip-all]');
   await p.screenshot({ path: `${out}/10-ai-image.png` });
 
   // 2 real smartphone photo

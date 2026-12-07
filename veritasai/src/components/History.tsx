@@ -31,7 +31,7 @@ export function History({ items, currentId, onOpen, onClear, onExport }: { items
                     <td className="px-3"><Chip tone={tone[r.verdict]}>{t(`verdict.${r.verdict}`).split(' —')[0]}</Chip></td>
                     <td className="w-48 px-3">
                       <div className="flex items-center gap-2">
-                        <div className="flex h-2 flex-1 overflow-hidden rounded-full bg-white/10"><div className="bg-ai" style={{ width: `${r.aiPercent}%` }} /><div className="flex-1 bg-real/70" /></div>
+                        <div className="flex h-2 flex-1 overflow-hidden rounded-full bg-obsidian-600"><div className="bg-ai" style={{ width: `${r.aiPercent}%` }} /><div className="flex-1 bg-real/70" /></div>
                         <span className="w-20 text-end font-mono text-[11px] text-ink-300">{r.aiPercent}/{r.realPercent}</span>
                       </div>
                     </td>

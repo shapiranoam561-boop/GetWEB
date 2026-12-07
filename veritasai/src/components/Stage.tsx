@@ -11,26 +11,26 @@ export function MediaStage({ staged, scanning, stage, pct }: { staged: Staged; s
   const [dims, setDims] = useState<string>('');
   useEffect(() => setDims(''), [staged.url]);
   return (
-    <section className="overflow-hidden rounded-xl border border-line bg-obsidian-850" data-testid="stage">
-      <header className="flex h-11 items-center justify-between gap-3 border-b border-line px-4">
+    <section className="overflow-hidden rounded-2xl border border-line bg-obsidian-850 shadow-card" data-testid="stage">
+      <header className="flex h-12 items-center justify-between gap-3 border-b border-line px-4">
         <div className="flex min-w-0 items-center gap-2 text-xs text-ink-400">
           <Icon name={staged.kind === 'video' ? 'video' : staged.kind === 'audio' ? 'audio' : 'image'} className="h-3.5 w-3.5 shrink-0" />
           <span className="truncate text-ink-300">{staged.file.name}</span>
           {dims && <span className="tnum hidden font-mono text-ink-500 sm:inline">{dims}</span>}
         </div>
-        <span className={cx('inline-flex items-center gap-1.5 text-[11px] font-medium', scanning ? 'text-signal' : 'text-ink-500')}>
-          <span className={cx('h-1.5 w-1.5 rounded-full', scanning ? 'vx-tick bg-signal' : 'bg-ink-500')} />
+        <span className={cx('inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold', scanning ? 'bg-teal-soft text-teal-dark' : 'bg-gold-soft text-gold-dark')}>
+          <span className={cx('h-1.5 w-1.5 rounded-full', scanning ? 'vx-tick bg-teal' : 'bg-gold')} />
           {scanning ? t('ui.scanning') : t('ui.ready')}
         </span>
       </header>
-      <div className="grid min-h-[360px] place-items-center bg-obsidian-950 p-4">
+      <div className="vx-dots grid min-h-[380px] place-items-center bg-obsidian-900 p-5">
         <div className="relative inline-block max-w-full">
           {staged.kind === 'image' && (
-            <img src={staged.url} alt={staged.file.name} className="block max-h-[540px] max-w-full rounded-md" data-testid="stage-media"
+            <img src={staged.url} alt={staged.file.name} className="block max-h-[540px] max-w-full rounded-xl shadow-card" data-testid="stage-media"
               onLoad={(e) => setDims(`${e.currentTarget.naturalWidth}×${e.currentTarget.naturalHeight}`)} />
           )}
           {staged.kind === 'video' && (
-            <video src={staged.url} muted playsInline controls={!scanning} preload="metadata" className="block max-h-[540px] max-w-full rounded-md" data-testid="stage-media"
+            <video src={staged.url} muted playsInline controls={!scanning} preload="metadata" className="block max-h-[540px] max-w-full rounded-xl shadow-card" data-testid="stage-media"
               onLoadedMetadata={(e) => setDims(`${e.currentTarget.videoWidth}×${e.currentTarget.videoHeight} · ${e.currentTarget.duration.toFixed(1)}s`)} />
           )}
           {staged.kind === 'audio' && (
@@ -48,21 +48,21 @@ export function MediaStage({ staged, scanning, stage, pct }: { staged: Staged; s
 
 function ScanOverlay({ stage, pct = 0 }: { stage?: string; pct?: number }) {
   const { t } = useT();
-  const corner = 'absolute h-5 w-5 border-signal';
+  const corner = 'absolute h-6 w-6 border-teal';
   return (
-    <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-md" data-testid="scan-overlay" aria-hidden>
-      <div className="vx-grid absolute inset-0 bg-obsidian-950/25" />
+    <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-xl" data-testid="scan-overlay" aria-hidden>
+      <div className="vx-grid absolute inset-0 bg-navy/15" />
       <div className="vx-beam" />
       <div className="vx-reticle absolute inset-[7%]">
-        <span className={cx(corner, 'start-0 top-0 border-s border-t')} />
-        <span className={cx(corner, 'end-0 top-0 border-e border-t')} />
-        <span className={cx(corner, 'bottom-0 start-0 border-b border-s')} />
-        <span className={cx(corner, 'bottom-0 end-0 border-b border-e')} />
+        <span className={cx(corner, 'start-0 top-0 border-s-[3px] border-t-[3px] rounded-ss-lg')} />
+        <span className={cx(corner, 'end-0 top-0 border-e-[3px] border-t-[3px] rounded-se-lg')} />
+        <span className={cx(corner, 'bottom-0 start-0 border-b-[3px] border-s-[3px] rounded-es-lg')} />
+        <span className={cx(corner, 'bottom-0 end-0 border-b-[3px] border-e-[3px] rounded-ee-lg')} />
       </div>
-      <div className="absolute bottom-3 start-3 flex items-center gap-2 rounded-md border border-line bg-obsidian-950/90 px-2.5 py-1.5 text-[11px] text-ink-200">
-        <span className="vx-spin h-3 w-3 rounded-full border border-signal border-t-transparent" />
+      <div className="absolute bottom-3 start-3 flex items-center gap-2 rounded-full bg-white/95 px-3 py-1.5 text-[11px] font-semibold text-navy shadow-card">
+        <span className="vx-spin h-3 w-3 rounded-full border-2 border-teal border-t-transparent" />
         <span key={stage} className="vx-rise">{stage ? t(stage) : t('ui.scanning')}</span>
-        <span className="tnum font-mono text-ink-500">{Math.round(pct)}%</span>
+        <span className="tnum rounded-full bg-teal px-1.5 font-mono text-white">{Math.round(pct)}%</span>
       </div>
     </div>
   );
@@ -72,7 +72,7 @@ function Bars({ active }: { active: boolean }) {
   const h = [18, 34, 52, 30, 64, 44, 26, 58, 38, 22, 48, 60, 28, 40, 54, 24, 36, 50, 20, 42];
   return (
     <div className="flex h-16 items-center gap-1.5">
-      {h.map((v, i) => <span key={i} className={cx('w-1.5 rounded-full bg-ink-500', active && 'vx-tick')} style={{ height: v, animationDelay: `${i * 60}ms` }} />)}
+      {h.map((v, i) => <span key={i} className={cx('w-1.5 rounded-full', active ? 'vx-tick bg-teal' : 'bg-obsidian-500')} style={{ height: v, animationDelay: `${i * 60}ms` }} />)}
     </div>
   );
 }

@@ -31,7 +31,7 @@ export function HiggsfieldLab({ onClose, onAsset, onSample }: { onClose: () => v
   const library = SAMPLES.filter((s) => s.generator);
   const ready = !!st?.configured;
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/50" onClick={onClose} role="dialog" aria-modal aria-label={t('lab.title')} data-testid="hf-lab">
+    <div className="fixed inset-0 z-50 flex justify-end bg-navy/40 backdrop-blur-[2px]" onClick={onClose} role="dialog" aria-modal aria-label={t('lab.title')} data-testid="hf-lab">
       <aside className="vx-rise flex h-full w-full max-w-[460px] flex-col border-s border-line bg-obsidian-950" onClick={(e) => e.stopPropagation()}>
         <header className="flex items-start justify-between gap-4 border-b border-line px-6 py-5">
           <div>
@@ -63,7 +63,7 @@ export function HiggsfieldLab({ onClose, onAsset, onSample }: { onClose: () => v
               className="mt-2 w-full resize-none rounded-lg border border-line bg-obsidian-850 p-3 text-[13px] leading-relaxed text-ink-200 outline-none focus:border-signal" />
             <button onClick={generate} disabled={!ready || busy || !prompt.trim()} data-testid="hf-generate"
               className={cx('mt-3 inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg text-[13px] font-semibold transition',
-                ready && !busy ? 'bg-signal text-white hover:bg-[#2f74e6]' : 'cursor-not-allowed bg-obsidian-700 text-ink-500')}>
+                ready && !busy ? 'bg-signal text-white hover:bg-[#0E8A94]' : 'cursor-not-allowed bg-obsidian-700 text-ink-500')}>
               {busy && <span className="vx-spin h-3.5 w-3.5 rounded-full border-2 border-white/40 border-t-white" />}
               {busy ? `${t('lab.generating')} ${job ? `· ${job.status}` : ''}` : t('lab.generate')}
             </button>

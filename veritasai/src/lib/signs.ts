@@ -62,3 +62,26 @@ export const STAGES: Record<'image' | 'video' | 'audio', string[]> = {
   video: ['stage.metadata', 'stage.audio', 'stage.decode', 'stage.frames', 'stage.temporal', 'stage.face', 'stage.ocr', 'stage.fusing'],
   audio: ['stage.metadata', 'stage.audio', 'stage.fusing'],
 };
+
+/** The six user-facing groups behind the filter chips and the breakdown bars. */
+export type SignGroup = 'signatures' | 'face' | 'voice' | 'meta' | 'lighting' | 'motion';
+export const GROUPS: SignGroup[] = ['signatures', 'face', 'voice', 'meta', 'lighting', 'motion'];
+export function groupOf(id: string): SignGroup {
+  if (/^(meta\.|watermark\.)/.test(id)) return 'meta';
+  if (/^audio\./.test(id)) return 'voice';
+  if (/^(temporal\.|face\.(identity|jitter))/.test(id)) return 'motion';
+  if (/^(face\.lighting|compression\.ela|noise\.uniformity)/.test(id)) return 'lighting';
+  if (/^face\./.test(id)) return 'face';
+  return 'signatures';
+}
+
+export interface GroupScore { group: SignGroup; checks: number; found: number; ai: number }
+/** Weighted mean AI-likelihood per group, over the signals that were actually assessed. */
+export function breakdown(r: AnalysisResult): GroupScore[] {
+  return GROUPS.map((g) => {
+    const ss = r.signals.filter((s) => s.assessed && s.weight >= 0.05 && groupOf(s.id) === g && s.id !== 'watermark.none');
+    const w = ss.reduce((a, s) => a + s.weight, 0);
+    const ai = w ? ss.reduce((a, s) => a + s.aiScore * s.weight, 0) / w : 0;
+    return { group: g, checks: ss.length, found: ss.filter((s) => s.aiScore >= 0.65 && s.weight >= 0.1).length, ai };
+  });
+}
