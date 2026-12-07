@@ -7,6 +7,7 @@
  * POST /api/detect  multipart: media=<file>, kind=image|video|audio
  *   → { ai_probability: 0..1, providers: [{ id, ok, ai_probability?, error? }] }
  * GET  /health
+ * /higgsfield/*   Higgsfield generation bridge — see server/higgsfield.mjs
  *
  * Providers are enabled by environment variables:
  *   SIGHTENGINE_USER, SIGHTENGINE_SECRET   Sightengine "genai" model (images)
@@ -17,6 +18,7 @@
 import http from 'node:http';
 import { readFileSync, existsSync } from 'node:fs';
 import { Readable } from 'node:stream';
+import { handleHiggsfield } from './higgsfield.mjs';
 
 if (existsSync('.env.server')) {
   for (const line of readFileSync('.env.server', 'utf8').split(/\r?\n/)) {
@@ -54,7 +56,8 @@ const send = (res, code, body) => { res.writeHead(code, { 'Content-Type': 'appli
 
 const server = http.createServer(async (req, res) => {
   if (req.method === 'OPTIONS') { res.writeHead(204, cors); return res.end(); }
-  if (req.url === '/health') return send(res, 200, { ok: true, providers: providers.filter((p) => p.on()).map((p) => p.id) });
+  if (req.url === '/health') return send(res, 200, { ok: true, providers: providers.filter((p) => p.on()).map((p) => p.id), higgsfield: !!(env.HIGGSFIELD_MOCK === '1' || (env.HIGGSFIELD_API_KEY && env.HIGGSFIELD_API_SECRET)) });
+  if (await handleHiggsfield(req, res, send)) return;
   if (req.method !== 'POST' || req.url !== '/api/detect') return send(res, 404, { error: 'not found' });
   try {
     if (+(req.headers['content-length'] || 0) > MAX) return send(res, 413, { error: 'file too large' });

@@ -1,17 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActionBar } from './components/ActionBar';
 import { Details, Notes, Providers } from './components/Details';
 import { Evidence } from './components/Evidence';
 import { Header } from './components/Header';
+import { HiggsfieldLab } from './components/HiggsfieldLab';
 import { History } from './components/History';
-import { Progress } from './components/Progress';
+import { ReadyPanel, ScanPanel, VerdictPanel } from './components/Report';
 import { Settings } from './components/Settings';
 import { Signals } from './components/Signals';
+import { MediaStage, type Staged } from './components/Stage';
 import { Traces } from './components/Traces';
 import { Dropzone } from './components/Upload';
-import { PillarBars, VerdictCard } from './components/Verdict';
+import { PillarBars } from './components/Verdict';
 import { Icon } from './components/ui';
 import { LangContext, translate, type Lang } from './i18n';
-import { analyzeFile, kindOf, refuse, ACCEPT } from './lib/engine';
+import { ACCEPT, analyzeFile, kindOf, refuse } from './lib/engine';
 import { configuredProviders } from './lib/providers';
 import { mimeOf, type Sample } from './lib/samples';
 import type { AnalysisResult, Sensitivity, Signal } from './lib/types';
@@ -19,11 +22,13 @@ import type { AnalysisResult, Sensitivity, Signal } from './lib/types';
 export default function App() {
   const [lang, setLang] = useState<Lang>(() => (localStorage.getItem('veritas.lang') as Lang) || (navigator.language.startsWith('he') ? 'he' : 'en'));
   const [history, setHistory] = useState<AnalysisResult[]>([]);
+  const [staged, setStaged] = useState<Staged | null>(null);
   const [current, setCurrent] = useState<AnalysisResult | null>(null);
-  const [busy, setBusy] = useState<{ name: string; stage: string; pct: number } | null>(null);
+  const [busy, setBusy] = useState<{ stage: string; pct: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<Signal | null>(null);
   const [settings, setSettings] = useState(false);
+  const [lab, setLab] = useState(false);
   const [, bump] = useState(0);
   const running = useRef(false);
   const input = useRef<HTMLInputElement>(null);
@@ -35,97 +40,105 @@ export default function App() {
     localStorage.setItem('veritas.lang', lang);
   }, [lang]);
   const ctx = useMemo(() => ({ lang, setLang, t: (k: string, p?: Record<string, string | number>) => translate(lang, k, p) }), [lang]);
+  const { t } = ctx;
 
-  const run = useCallback(async (file: File, sampleOf?: AnalysisResult['sampleOf']) => {
-    if (running.current) return;
-    running.current = true; setError(null); setSelected(null);
-    setBusy({ name: file.name, stage: 'stage.metadata', pct: 1 });
+  /** Load media into the inspector. Nothing is analysed until the user presses Run. */
+  const stage = useCallback((file: File, sampleOf?: Staged['sampleOf']) => {
+    const kind = kindOf(file);
+    if (!kind) { setError(`${file.name}: ${translate(lang, 'drop.hint')}`); return; }
+    setError(null); setCurrent(null); setSelected(null);
+    setStaged((old) => { if (old) URL.revokeObjectURL(old.url); return { file, url: URL.createObjectURL(file), kind, sampleOf }; });
+  }, [lang]);
+
+  const run = useCallback(async () => {
+    if (!staged || running.current) return;
+    running.current = true; setError(null); setSelected(null); setCurrent(null);
+    setBusy({ stage: 'stage.metadata', pct: 1 });
     try {
-      const res = await analyzeFile(file, { sampleOf, sensitivity: sens, progress: (stage, pct) => setBusy({ name: file.name, stage, pct }) });
+      const res = await analyzeFile(staged.file, { sampleOf: staged.sampleOf, sensitivity: sens, progress: (s, pct) => setBusy({ stage: s, pct }) });
       setCurrent(res); setHistory((h) => [res, ...h]);
-      window.scrollTo({ top: 0 });
     } catch (e) {
       console.error('[VeritasAI] analysis failed', e);
       setError((e as Error).message || String(e));
     } finally { running.current = false; setBusy(null); }
-  }, [sens]);
+  }, [staged, sens]);
 
-  const onFiles = useCallback(async (files: File[]) => {
-    for (const f of files) {
-      if (!kindOf(f)) { setError(`${f.name}: ${translate(lang, 'drop.hint')}`); continue; }
-      await run(f);
-    }
-  }, [run, lang]);
+  const onFiles = useCallback((files: File[]) => { if (files[0]) stage(files[0]); }, [stage]);
 
   const onSample = useCallback(async (s: Sample) => {
     try {
       const resp = await fetch(`${import.meta.env.BASE_URL}samples/${s.file}`);
       if (!resp.ok) throw new Error(`Sample not found (${resp.status})`);
-      const blob = await resp.blob();
-      await run(new File([blob], s.file, { type: mimeOf(s.file) }), { label: s.title[lang], expected: s.expected });
+      stage(new File([await resp.blob()], s.file, { type: mimeOf(s.file) }), { label: s.title[lang], expected: s.expected });
+      setLab(false);
     } catch (e) { setError((e as Error).message); }
-  }, [run, lang]);
+  }, [stage, lang]);
+
+  const clear = () => { setStaged((old) => { if (old) URL.revokeObjectURL(old.url); return null; }); setCurrent(null); setSelected(null); setError(null); };
 
   const onSens = (m: Sensitivity) => {
     setSens(m); localStorage.setItem('veritas.sens', m);
     if (current) { const nr = { ...refuse(current, m), id: current.id }; setCurrent(nr); setHistory((h) => h.map((x) => (x.id === nr.id ? nr : x))); }
   };
 
-  // page-wide drop target so the compact header needs no big dropzone
+  // page-wide drop target + keyboard: Enter runs the scan when media is staged
   useEffect(() => {
     const over = (e: DragEvent) => e.preventDefault();
-    const drop = (e: DragEvent) => { e.preventDefault(); if (e.dataTransfer?.files.length && !running.current) void onFiles(Array.from(e.dataTransfer.files)); };
-    window.addEventListener('dragover', over); window.addEventListener('drop', drop);
-    return () => { window.removeEventListener('dragover', over); window.removeEventListener('drop', drop); };
-  }, [onFiles]);
+    const drop = (e: DragEvent) => { e.preventDefault(); if (e.dataTransfer?.files.length && !running.current) onFiles(Array.from(e.dataTransfer.files)); };
+    const key = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (e.key === 'Enter' && !/INPUT|TEXTAREA|SELECT|BUTTON/.test(tag) && !lab && !settings) void run();
+    };
+    window.addEventListener('dragover', over); window.addEventListener('drop', drop); window.addEventListener('keydown', key);
+    return () => { window.removeEventListener('dragover', over); window.removeEventListener('drop', drop); window.removeEventListener('keydown', key); };
+  }, [onFiles, run, lab, settings]);
 
   const exportJson = () => {
-    const data = history.map((r) => ({ name: r.info.name, verdict: r.verdict, aiPercent: r.aiPercent, realPercent: r.realPercent, confidence: r.confidence, mode: r.mode, pillars: Object.fromEntries(Object.entries(r.pillars).map(([k, v]) => [k, v.applicable ? v.aiPercent : null])), signals: r.signals.filter((s) => s.assessed).map((s) => ({ id: s.id, aiScore: +s.aiScore.toFixed(3), weight: +s.weight.toFixed(3), measurement: s.measurement })) }));
+    const data = history.map((r) => ({ name: r.info.name, verdict: r.verdict, aiPercent: r.aiPercent, realPercent: r.realPercent, confidence: r.confidence, mode: r.mode, rule: r.rule, signals: r.signals.filter((s) => s.assessed).map((s) => ({ id: s.id, aiScore: +s.aiScore.toFixed(3), weight: +s.weight.toFixed(3), measurement: s.measurement })) }));
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
     a.download = 'veritasai-scans.json'; a.click();
   };
 
-  const { t } = ctx;
   return (
     <LangContext.Provider value={ctx}>
-      <div className="min-h-screen bg-obsidian-950 text-ink-200 antialiased">
-        <input ref={input} type="file" accept={ACCEPT} multiple hidden data-testid="file-input" onChange={(e) => { const f = Array.from(e.target.files ?? []); e.target.value = ''; if (f.length) void onFiles(f); }} />
-        <Header hybrid={configuredProviders().length > 0} busy={!!busy} sens={sens} onSens={onSens} onSample={onSample}
-          onPick={() => input.current?.click()} onSettings={() => setSettings(true)} onHome={() => { setCurrent(null); setError(null); }} />
-        <main className="mx-auto max-w-[1240px] space-y-6 px-5 pb-16 pt-8">
+      <div className="min-h-screen bg-obsidian-950 pb-28 text-ink-200 antialiased">
+        <input ref={input} type="file" accept={ACCEPT} hidden data-testid="file-input" onChange={(e) => { const f = Array.from(e.target.files ?? []); e.target.value = ''; onFiles(f); }} />
+        <Header hybrid={configuredProviders().length > 0} busy={!!busy} sens={sens} onSens={onSens} onLab={() => setLab(true)}
+          onSettings={() => setSettings(true)} onHome={clear} />
+
+        <main className="mx-auto max-w-[1240px] space-y-5 px-5 pt-6">
           {error && (
-            <div role="alert" data-testid="error" className="mx-auto flex max-w-3xl items-start gap-3 rounded-xl border border-ai/30 bg-ai-soft p-4 text-sm text-ink-100">
+            <div role="alert" data-testid="error" className="flex items-start gap-3 rounded-xl border border-ai/30 bg-ai-soft p-4 text-sm text-ink-100">
               <Icon name="alert" className="mt-0.5 h-4 w-4 shrink-0 text-ai" />
               <div className="flex-1"><b className="text-ai">{t('err.title')}</b><p className="mt-0.5 text-ink-300">{error}</p></div>
               <button onClick={() => setError(null)} className="text-xs text-ink-400 underline">{t('err.retry')}</button>
             </div>
           )}
 
-          {busy && <Progress {...busy} />}
-          {!busy && !current && <div className="pt-10"><Dropzone onPick={() => input.current?.click()} onFiles={onFiles} /></div>}
+          <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.45fr)_minmax(340px,1fr)]" data-testid={current ? 'result' : undefined} data-verdict={current?.verdict}>
+            <div className="min-w-0">
+              {current && !busy ? <Evidence r={current} selected={selected} />
+                : staged ? <MediaStage staged={staged} scanning={!!busy} stage={busy?.stage} pct={busy?.pct} />
+                : <Dropzone onPick={() => input.current?.click()} onFiles={onFiles} />}
+            </div>
+            <div className="min-w-0 lg:sticky lg:top-20">
+              {busy && staged ? <ScanPanel kind={staged.kind} stage={busy.stage} pct={busy.pct} />
+                : current ? <VerdictPanel key={current.id + current.sensitivity} r={current} />
+                : <ReadyPanel kind={staged?.kind ?? null} sens={sens} />}
+            </div>
+          </div>
 
           {current && !busy && (
-            <div className="animate-fadeUp space-y-6" data-testid="result" data-verdict={current.verdict}>
-              <div className="flex items-center justify-between gap-3">
-                <h2 className="min-w-0 truncate text-sm font-medium text-ink-300">{current.info.name}</h2>
-                <button onClick={() => { setCurrent(null); setSelected(null); }} className="inline-flex shrink-0 items-center gap-1.5 text-xs text-ink-400 hover:text-ink-100"><Icon name="upload" className="h-3.5 w-3.5" />{t('action.new')}</button>
+            <Collapse title={t('ui.technical')} testid="technical">
+              <div className="space-y-5 pt-4">
+                <PillarBars r={current} />
+                <Notes r={current} />
+                <Traces r={current} />
+                <Signals r={current} selected={selected} onSelect={setSelected} />
+                <div className="grid gap-5 sm:grid-cols-2"><Details r={current} /><Providers r={current} /></div>
               </div>
-              <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
-                <Evidence r={current} selected={selected} />
-                <VerdictCard r={current} />
-              </div>
-
-              <Collapse title={t('ui.technical')} testid="technical">
-                <div className="space-y-6 pt-4">
-                  <PillarBars r={current} />
-                  <Notes r={current} />
-                  <Traces r={current} />
-                  <Signals r={current} selected={selected} onSelect={setSelected} />
-                  <div className="grid gap-6 sm:grid-cols-2"><Details r={current} /><Providers r={current} /></div>
-                </div>
-              </Collapse>
-            </div>
+            </Collapse>
           )}
 
           {history.length > 0 && (
@@ -135,9 +148,12 @@ export default function App() {
               </div>
             </Collapse>
           )}
-          <footer className="pt-6 text-center text-xs text-ink-500">{t('footer')}</footer>
+          <footer className="pt-4 text-center text-xs text-ink-500">{t('footer')}</footer>
         </main>
+
+        <ActionBar staged={staged} busy={busy} hasResult={!!current} sens={sens} onPick={() => input.current?.click()} onSample={onSample} onClear={clear} onRun={() => void run()} />
         {settings && <Settings onClose={() => setSettings(false)} onSaved={() => bump((n) => n + 1)} />}
+        {lab && <HiggsfieldLab onClose={() => setLab(false)} onSample={onSample} onAsset={(f, label) => { stage(f, { label, expected: 'ai' }); setLab(false); }} />}
       </div>
     </LangContext.Provider>
   );

@@ -19,6 +19,7 @@ const FAMILY: Record<string, string> = {
   'face.blink': 'blink', 'face.lipsync': 'lipsync',
   'audio.cutoff': 'a-cutoff', 'audio.pitch': 'a-pitch', 'audio.roomtone': 'a-room', 'audio.dynamics': 'a-dyn',
   'watermark.aibrand': 'wm',
+  'gen.grid': 'fingerprint', 'gen.alignment': 'alignment', 'gen.text': 'text', 'gen.hands': 'anatomy', 'gen.teeth': 'anatomy',
 };
 export const familyOf = (id: string) => FAMILY[id] ?? id;
 
@@ -74,6 +75,7 @@ export function fuse(signals: Signal[], providers: ProviderOutcome[], kind: Medi
   const defAi = signals.some((s) => s.assessed && s.definitive === 'ai');
   const defReal = signals.some((s) => s.assessed && s.definitive === 'real') || signals.some((s) => s.id === 'watermark.camera' && s.assessed && s.weight >= 0.9);
 
+  const fingerprint = signals.find((s) => s.assessed && familyOf(s.id) === 'fingerprint' && s.aiScore >= 0.75);
   let pLocal = stat, rule: Fused['rule'] = 'multi-family';
   if (defAi) {
     pLocal = Math.max(stat, 0.97); rule = 'definitive-ai'; notes.push('note.definitiveProvenance');
@@ -83,11 +85,25 @@ export function fuse(signals: Signal[], providers: ProviderOutcome[], kind: Medi
     // genuine camera hardware proof: a forged EXIF is only trusted when pixels do not independently scream synthetic
     pLocal = strongFamilies.length >= 2 && visual >= 85 ? Math.min(stat, 0.4) : Math.max(0.02, Math.min(stat * 0.3, 0.12));
     rule = 'definitive-real'; notes.push('note.cameraProof');
+  } else if (fingerprint) {
+    // a verified generator lattice is specific evidence, not a generic "too smooth" indicator: it may carry the verdict alone
+    const s = clamp((fingerprint.aiScore - 0.75) / 0.2);
+    pLocal = Math.max(stat, 0.62 + 0.33 * s); rule = 'fingerprint'; notes.push('note.fingerprint');
   } else if (sens === 'balanced') {
     // burden of proof: smoothing / compression / HDR alone never convicts a photo
     if (strongFamilies.length === 0) { pLocal = stat * 0.4; rule = 'burden-clean'; if (stat > 0.5) notes.push('note.cleanCapped'); }
-    else if (strongFamilies.length === 1) { pLocal = Math.min(stat * 0.8, 0.55); rule = 'burden-single'; notes.push('note.oneFamily'); }
-  } else rule = 'strict';
+    else if (strongFamilies.length === 1) {
+      pLocal = Math.min(stat * 0.8, 0.55); rule = 'burden-single'; notes.push('note.oneFamily');
+      // GAN-portrait alignment is a meaningful but non-unique cue: never "authentic", never "AI" on its own
+      if (strongFamilies[0] === 'alignment') { pLocal = 0.5; notes.push('note.alignment'); }
+    }
+  } else {
+    // strict forensic: trust the raw statistics, but soft cues (smoothing, periodicity) alone may raise suspicion, not convict
+    rule = 'strict';
+    const SOFT = ['smooth', 'periodic', 'consistency'];
+    const specific = strongFamilies.filter((f) => !SOFT.includes(f));
+    if (specific.length === 0 && strongFamilies.length < 2) pLocal = Math.min(stat, 0.54);
+  }
 
   const ok = providers.filter((p) => p.ok && typeof p.aiProbability === 'number');
   let p = pLocal, mode: Fused['mode'] = 'heuristic';

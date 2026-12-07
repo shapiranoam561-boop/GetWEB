@@ -100,7 +100,7 @@ export interface AnalysisResult {
   notes: string[];
   sensitivity: Sensitivity;
   /** which decision rule produced the final probability */
-  rule: 'definitive-ai' | 'definitive-real' | 'burden-clean' | 'burden-single' | 'multi-family' | 'strict';
+  rule: 'definitive-ai' | 'definitive-real' | 'fingerprint' | 'burden-clean' | 'burden-single' | 'multi-family' | 'strict';
   strongFamilies: string[];
   /** OCR text found in the frame margins (if OCR ran) */
   ocrText?: string;

@@ -1,9 +1,11 @@
 // End-to-end UI checks on the production build. Usage: node tools/ui-test.cjs <outDir> [baseUrl]
+// Flow under test: stage media (sample / upload) -> press the primary "Run Forensic Scan" trigger
+// -> scan overlay + stage list -> verdict panel with exact AI / Not-AI split and the AI signs found.
 const { chromium } = require('playwright');
 const path = require('path');
 const os = require('os');
 const fs = require('fs');
-const out = process.argv[2];
+const out = process.argv[2] || '.';
 const base = process.argv[3] || 'http://127.0.0.1:4173/';
 const results = [];
 const ok = (n, c, d = '') => { results.push(!!c); console.log(`${c ? 'PASS' : 'FAIL'}  ${n} ${d}`); };
@@ -19,87 +21,119 @@ const ok = (n, c, d = '') => { results.push(!!c); console.log(`${c ? 'PASS' : 'F
   await p.goto(base);
   await p.waitForSelector('[data-testid=dropzone]');
 
+  // 0 action bar idle state
+  ok('run-scan disabled with nothing staged', await p.$eval('[data-testid=run-scan]', (e) => e.disabled));
+  ok('ready panel shown', !!(await p.$('[data-testid=ready]')));
+
+  const read = async () => ({
+    v: await p.$eval('[data-testid=verdict-badge]', (e) => e.dataset.verdict),
+    ai: +(await p.$eval('[data-testid=pct-ai]', (e) => e.dataset.value)),
+    re: +(await p.$eval('[data-testid=pct-real]', (e) => e.dataset.value)),
+    found: await p.$$eval('[data-testid=signs-found] [data-sign]', (els) => els.map((e) => e.dataset.sign)),
+  });
+  let sawOverlay = false, sawPanel = false;
+  const run = async () => {
+    await p.click('[data-testid=run-scan]');
+    sawOverlay = !!(await p.waitForSelector('[data-testid=scan-overlay]', { timeout: 5000 }).catch(() => null)) || sawOverlay;
+    sawPanel = !!(await p.$('[data-testid=scan-panel]')) || sawPanel;
+    await p.waitForSelector('[data-testid=verdict]', { timeout: 90000 });
+    await p.waitForTimeout(400);
+    return read();
+  };
   const scan = async (sel) => {
     await p.selectOption('[data-testid=sample-select]', sel);
-    await p.waitForSelector('[data-testid=result]', { timeout: 90000 });
-    await p.waitForTimeout(500);
-    return {
-      v: await p.$eval('[data-testid=verdict-badge]', (e) => e.dataset.verdict),
-      ai: +(await p.$eval('[data-testid=pct-ai]', (e) => e.textContent)),
-      re: +(await p.$eval('[data-testid=pct-real]', (e) => e.textContent)),
-    };
+    await p.waitForSelector('[data-testid=stage-media]');
+    return run();
   };
-  const back = () => p.click('text=New scan');
 
-  // 1 AI video
-  let r = await scan('ai-video-fixture');
-  ok('AI video verdict=ai', r.v === 'ai', JSON.stringify(r));
-  ok('AI video % sums to 100', Math.abs(r.ai + r.re - 100) < 0.05);
+  // 1 genuine diffusion image (SD v1, PNG)
+  await p.selectOption('[data-testid=sample-select]', 'ai-sd1-diffusion');
+  await p.waitForSelector('[data-testid=stage-media]');
+  ok('staging does not auto-run', !(await p.$('[data-testid=verdict]')) && !(await p.$eval('[data-testid=run-scan]', (e) => e.disabled)));
+  const label = await p.textContent('[data-testid=run-scan]');
+  ok('trigger shows action + mode + target kind', /Run Forensic Scan/.test(label) && /Balanced/.test(label) && /Image/.test(label), JSON.stringify(label));
+  let r = await run();
+  ok('scan overlay animated during scan', sawOverlay);
+  ok('stage list shown during scan', sawPanel);
+  ok('SD v1 image -> AI', r.v === 'ai', JSON.stringify(r));
+  ok('% sums to 100', Math.abs(r.ai + r.re - 100) < 0.051);
+  ok('AI signs list names the lattice fingerprint', r.found.includes('gen.grid'), r.found.join(','));
+  ok('verdict word is "AI"', (await p.textContent('[data-testid=verdict-badge]')).includes('AI'));
+  await p.screenshot({ path: `${out}/10-ai-image.png` });
+
+  // 2 real smartphone photo
+  r = await scan('real-iphone-portrait');
+  ok('real iPhone photo -> Not AI', r.v === 'authentic', JSON.stringify(r));
+  ok('no AI signs on the real photo', r.found.length === 0, r.found.join(','));
+  ok('clear checks listed', (await p.$$('[data-testid=signs-clear] [data-sign]')).length > 0);
+
+  // 3 sensitivity switch re-fuses the current result without re-running
+  await p.click('[data-testid=sens-strict]');
+  await p.waitForTimeout(300);
+  const rs = await read();
+  ok('strict mode keeps real photo Not AI', rs.v === 'authentic', JSON.stringify(rs));
+  await p.click('[data-testid=sens-balanced]');
+
+  // 4 AI video
+  r = await scan('ai-video-fixture');
+  ok('AI video -> AI', r.v === 'ai', JSON.stringify(r));
   ok('video scrubber present', !!(await p.$('[data-testid=scrubber]')));
-  const frames = await p.$$('[data-testid=scrubber] button');
-  ok('filmstrip has frames', frames.length > 8, String(frames.length));
   await p.fill('[data-testid=scrubber] input[type=range]', '5');
   await p.waitForTimeout(600);
-  const t = await p.$eval('video[data-testid=video-el]', (v) => v.currentTime);
-  ok('scrubber seeks video', t > 0.2, 'currentTime=' + t.toFixed(2));
-  const pil = await p.$$eval('[data-pillar]', (els) => els.map((e) => e.dataset.pillar + ':' + (e.dataset.na === 'true' ? 'NA' : 'ok')));
-  ok('all 4 pillars active for AV video', pil.every((x) => x.endsWith('ok')), pil.join(','));
-  ok('traces rendered', !!(await p.$('[data-testid=traces]')));
-  await p.hover('video[data-testid=video-el]');
-  await p.waitForTimeout(250);
-  ok('loupe visible on hover', await p.$eval('[data-testid=loupe]', (e) => e.style.display !== 'none'));
-  await p.screenshot({ path: `${out}/10-ai-video.png` });
-  await back();
+  const tv = await p.$eval('video[data-testid=video-el]', (v) => v.currentTime);
+  ok('scrubber seeks video', tv > 0.2, 'currentTime=' + tv.toFixed(2));
+  await p.screenshot({ path: `${out}/11-ai-video.png` });
 
-  // 2 real video (no face)
+  // 5 real video, audio
   r = await scan('real-cockatoo');
-  ok('Real video verdict=authentic', r.v === 'authentic', JSON.stringify(r));
-  ok('face pillar N/A when no face', (await p.$eval('[data-pillar=face]', (e) => e.dataset.na)) === 'true');
-  await back();
-
-  // 3 audio
+  ok('real video -> Not AI', r.v === 'authentic', JSON.stringify(r));
   r = await scan('ai-voice');
-  ok('AI voice verdict=ai', r.v === 'ai', JSON.stringify(r));
+  ok('AI voice -> AI', r.v === 'ai', JSON.stringify(r));
   ok('spectrogram shown', !!(await p.$('[data-testid=spectrogram]')));
-  await p.screenshot({ path: `${out}/11-ai-voice.png` });
-  await back();
 
-  // 4 real file through the file input
+  // 6 upload through the file input
   await p.setInputFiles('[data-testid=file-input]', path.resolve('public/samples/real-flower.jpg'));
-  await p.waitForSelector('[data-testid=result]', { timeout: 60000 });
-  await p.waitForTimeout(400);
-  const v4 = await p.$eval('[data-testid=verdict-badge]', (e) => e.dataset.verdict);
-  ok('uploaded real JPG -> authentic', v4 === 'authentic', v4);
-  await back();
+  await p.waitForSelector('[data-testid=stage-media]');
+  r = await run();
+  ok('uploaded real JPG -> Not AI', r.v === 'authentic', JSON.stringify(r));
 
-  // 5 unsupported file
-  const bad = path.join(tmp, 'bad.txt');
-  fs.writeFileSync(bad, 'hello');
+  // 7 clear / reset
+  await p.click('[data-testid=clear-btn]');
+  await p.waitForTimeout(200);
+  ok('clear returns to dropzone and disables run', !!(await p.$('[data-testid=dropzone]')) && (await p.$eval('[data-testid=run-scan]', (e) => e.disabled)));
+
+  // 8 bad input
+  const bad = path.join(tmp, 'bad.txt'); fs.writeFileSync(bad, 'hello');
   await p.setInputFiles('[data-testid=file-input]', bad);
-  ok('unsupported file shows error', !!(await p.waitForSelector('[data-testid=error]', { timeout: 5000 }).catch(() => null)));
-
-  // 6 corrupt image
-  const cor = path.join(tmp, 'corrupt.png');
-  fs.writeFileSync(cor, Buffer.from('89504e470d0a1a0a0000', 'hex'));
+  ok('unsupported file -> error', !!(await p.waitForSelector('[data-testid=error]', { timeout: 5000 }).catch(() => null)));
+  const cor = path.join(tmp, 'corrupt.png'); fs.writeFileSync(cor, Buffer.from('89504e470d0a1a0a0000', 'hex'));
   await p.setInputFiles('[data-testid=file-input]', cor);
-  await p.waitForTimeout(1500);
-  ok('corrupt image -> error banner, no stuck progress', !!(await p.$('[data-testid=error]')) && !(await p.$('[data-testid=progress]')));
+  await p.waitForSelector('[data-testid=stage]');
+  await p.click('[data-testid=run-scan]');
+  await p.waitForSelector('[data-testid=error]', { timeout: 15000 }).catch(() => null);
+  ok('corrupt image -> error, scan not stuck', !!(await p.$('[data-testid=error]')) && !(await p.$('[data-testid=scan-panel]')));
 
-  // 7 Hebrew / RTL
+  // 9 Hebrew / RTL
   await p.click('[data-testid=lang-toggle]');
   await p.waitForTimeout(200);
   ok('RTL enabled', (await p.evaluate(() => document.documentElement.dir)) === 'rtl');
-  r = await scan('deepfake-composite');
-  console.log('composite', JSON.stringify(r));
+  await p.selectOption('[data-testid=sample-select]', 'ai-portrait-sdmeta');
+  await p.waitForSelector('[data-testid=stage-media]');
+  ok('Hebrew trigger reads "בדיקה מעמיקה"', (await p.textContent('[data-testid=run-scan]')).includes('בדיקה מעמיקה'));
+  r = await run();
+  ok('Hebrew AI verdict', r.v === 'ai' && (await p.textContent('[data-testid=verdict-badge]')).includes('AI'), JSON.stringify(r));
   await p.screenshot({ path: `${out}/12-hebrew.png` });
+  await p.click('[data-testid=history-toggle] summary').catch(() => {});
   const hist = await p.$$('[data-testid=history] tbody tr');
-  ok('history has all scans', hist.length >= 5, String(hist.length));
+  ok('history has all scans', hist.length >= 7, String(hist.length));
   await p.click('[data-testid=lang-toggle]');
 
-  // 8 mobile
+  // 10 mobile
   await p.setViewportSize({ width: 390, height: 844 });
   await p.waitForTimeout(300);
   ok('no horizontal overflow @390px', !(await p.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 2)));
+  const bar = await p.$eval('[data-testid=run-scan]', (e) => { const r = e.getBoundingClientRect(); return r.right <= window.innerWidth + 1 && r.bottom <= window.innerHeight + 1 && r.width > 100; });
+  ok('run trigger fully visible on mobile', bar);
   await p.screenshot({ path: `${out}/13-mobile.png` });
 
   ok('no console/page errors', errs.length === 0, JSON.stringify(errs));

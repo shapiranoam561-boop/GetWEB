@@ -7,11 +7,28 @@ export interface Sample {
   expected: 'ai' | 'authentic';
   /** procedural fixture (true) vs. untouched real capture (false) */
   fixture: boolean;
+  /** genuine output of a named generator (reference library), as opposed to a hand-built fixture */
+  generator?: string;
   title: { en: string; he: string };
   desc: { en: string; he: string };
 }
 
 export const SAMPLES: Sample[] = [
+  { id: 'ai-sd1-diffusion', file: 'ai-sd1-diffusion.png', kind: 'image', expected: 'ai', fixture: false, generator: 'Stable Diffusion v1',
+    title: { en: 'Stable Diffusion · astronaut bear', he: 'Stable Diffusion · דוב אסטרונאוט' },
+    desc: { en: 'Genuine SD-v1 txt2img output (CompVis sample). Carries the VAE lattice fingerprint.', he: 'פלט אמיתי של SD-v1 (דוגמת CompVis). נושא את טביעת הסריג של ה-VAE.' } },
+  { id: 'ai-sd1-coffee', file: 'ai-sd1-coffee.png', kind: 'image', expected: 'ai', fixture: false, generator: 'Stable Diffusion v1',
+    title: { en: 'Stable Diffusion · coffee glass', he: 'Stable Diffusion · כוס קפה' },
+    desc: { en: 'Genuine SD-v1 output with glass reflections and bubbles.', he: 'פלט אמיתי של SD-v1 עם השתקפויות זכוכית ובועות.' } },
+  { id: 'ai-sd1-robot', file: 'ai-sd1-robot.png', kind: 'image', expected: 'ai', fixture: false, generator: 'Stable Diffusion v1',
+    title: { en: 'Stable Diffusion · robot bartender', he: 'Stable Diffusion · רובוט ברמן' },
+    desc: { en: 'Genuine SD-v1 output whose lattice is weak — a known miss for on-device checks.', he: 'פלט אמיתי של SD-v1 שהסריג שלו חלש — החמצה ידועה של הבדיקות המקומיות.' } },
+  { id: 'ai-stylegan2-face', file: 'ai-stylegan2-face.png', kind: 'image', expected: 'ai', fixture: false, generator: 'StyleGAN2',
+    title: { en: 'StyleGAN2 · generated face', he: 'StyleGAN2 · פנים מג׳ונרטות' },
+    desc: { en: 'Face of a person who does not exist (NVIDIA StyleGAN2 teaser).', he: 'פנים של אדם שאינו קיים (StyleGAN2 של NVIDIA).' } },
+  { id: 'ai-stylegan3-face', file: 'ai-stylegan3-face.png', kind: 'image', expected: 'ai', fixture: false, generator: 'StyleGAN3',
+    title: { en: 'StyleGAN3 · generated face', he: 'StyleGAN3 · פנים מג׳ונרטות' },
+    desc: { en: 'Alias-free StyleGAN3 portrait (NVIDIA teaser).', he: 'דיוקן StyleGAN3 (NVIDIA).' } },
   { id: 'ai-portrait-sdmeta', file: 'ai-portrait-sdmeta.png', kind: 'image', expected: 'ai', fixture: true,
     title: { en: 'Diffusion portrait · prompt metadata', he: 'דיוקן דיפוזיה · מטא־דאטה של פרומפט' },
     desc: { en: 'Plastic skin, no sensor noise, latent-grid + checkerboard spectrum, PNG "parameters" chunk.', he: 'עור פלסטי, ללא רעש חיישן, ספקטרום רשת לטנטית ושחמט, מקטע "parameters" ב-PNG.' } },

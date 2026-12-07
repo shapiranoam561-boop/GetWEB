@@ -1,7 +1,9 @@
 import { analyzeAudio, decodeAudio, wavRate, type AudioAnalysis } from './analysis/audio';
 import { detectFace, faceStillSignals, ovalOf } from './analysis/face';
 import { analyzeImagePixels, provenanceSignal } from './analysis/image';
-import { ocrSignals, scanMargins, type OcrResult } from './analysis/ocr';
+import { ocrSignals, scanBody, scanMargins, textSignal, type OcrResult } from './analysis/ocr';
+import { latentGrid } from './analysis/signatures';
+import { handSignals } from './analysis/hands';
 import { inspectMetadata, type MetaFinding } from './analysis/metadata';
 import { canvasFrom, toGray } from './analysis/pixels';
 import { analyzeVideo, type VideoAnalysis } from './analysis/video';
@@ -95,8 +97,10 @@ export async function analyzeFile(file: File, opts: RunOpts = {}): Promise<Analy
       const pxData = pxCtx.getImageData(0, 0, px.width, px.height);
       progress('stage.pixels', 20);
       const lossy = /jpe?g|webp/i.test(info.mime) || /\.(jpe?g|webp)$/i.test(file.name);
-      const ia = await analyzeImagePixels(px, px.width, px.height, pxData, toGray(pxData), lossy, meta.jpegQuality);
+      const pxGray = toGray(pxData);
+      const ia = await analyzeImagePixels(px, px.width, px.height, pxData, pxGray, lossy, meta.jpegQuality);
       signals.push(...ia.signals);
+      signals.push(latentGrid(pxGray, lossy || ia.jpegGrid).sig);
       residualUrl = ia.residualUrl;
       progress('stage.face', 60);
       const fctx = face.canvas.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D;
@@ -109,8 +113,12 @@ export async function analyzeFile(file: File, opts: RunOpts = {}): Promise<Analy
       } else notes.push('note.noFace');
       frames = [f];
       elaUrl = ia.elaUrl;
+      progress('stage.anatomy', 70);
+      signals.push(...(await handSignals(face.canvas)));
       progress('stage.ocr', 78);
       ocr = await scanMargins([face.canvas]);
+      const txt = textSignal(await scanBody(face.canvas));
+      if (txt) signals.push(txt);
     } else {
       // ---- audio track (video or audio file)
       let audio: AudioAnalysis | null = null;

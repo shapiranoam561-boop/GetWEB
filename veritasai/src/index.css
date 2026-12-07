@@ -1,3 +1,35 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+@layer base {
+  html { color-scheme: dark; background: #0f1115; }
+  body { font-feature-settings: 'cv11', 'ss01'; -webkit-font-smoothing: antialiased; }
+  ::selection { background: rgba(59, 130, 246, 0.35); }
+  .tnum { font-variant-numeric: tabular-nums; }
+  * { scrollbar-width: thin; scrollbar-color: #2f3542 transparent; }
+}
+
+/* ---------- scan choreography ---------- */
+@keyframes vx-beam { 0% { top: 0%; } 100% { top: 100%; } }
+@keyframes vx-reticle { 0% { opacity: 0; transform: scale(1.06); } 100% { opacity: 1; transform: scale(1); } }
+@keyframes vx-tick { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
+@keyframes vx-rise { 0% { opacity: 0; transform: translateY(6px); } 100% { opacity: 1; transform: none; } }
+@keyframes vx-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes vx-spin { to { transform: rotate(360deg); } }
+
+.vx-beam { position: absolute; left: 0; right: 0; height: 0; animation: vx-beam 2.4s cubic-bezier(0.45, 0, 0.55, 1) infinite alternate; }
+.vx-beam::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 1px; background: #3b82f6; }
+.vx-beam::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 56px; background: linear-gradient(to top, rgba(59, 130, 246, 0.16), transparent); }
+.vx-grid { background-image: linear-gradient(rgba(243, 244, 246, 0.05) 1px, transparent 1px), linear-gradient(90deg, rgba(243, 244, 246, 0.05) 1px, transparent 1px); background-size: 32px 32px; }
+.vx-reticle { animation: vx-reticle 0.5s cubic-bezier(0.16, 1, 0.3, 1) both; }
+.vx-tick { animation: vx-tick 1.2s ease-in-out infinite; }
+.vx-rise { animation: vx-rise 0.45s cubic-bezier(0.16, 1, 0.3, 1) both; }
+.vx-fill { transform-origin: left; animation: vx-fill 0.7s cubic-bezier(0.16, 1, 0.3, 1) both; }
+[dir='rtl'] .vx-fill { transform-origin: right; }
+.vx-spin { animation: vx-spin 0.9s linear infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .vx-beam { animation: none; top: 50%; }
+  .vx-reticle, .vx-rise, .vx-fill, .vx-tick { animation: none; }
+}

@@ -136,7 +136,7 @@ export function faceStillSignals(det: FaceDet, g: Gray, rgb: ImageData): Signal[
     } else if (!hl[0] && !hl[1]) {
       out.push(mk('face.catchlight', 0.5, 0.05, 'info', 'no specular highlight resolved', 'ex.catchlightNone', true, 'face', eyeRegion(ir[0])));
     } else {
-      out.push(mk('face.catchlight', 0.6, 0.18, 'low', 'highlight in only one eye', 'ex.catchlightOne', true, 'face', eyeRegion(ir[hl[0] ? 0 : 1])));
+      out.push(mk('face.catchlight', 0.52, 0.06, 'info', 'highlight resolved in only one eye', 'ex.catchlightOne', true, 'face', eyeRegion(ir[hl[0] ? 0 : 1])));
     }
     const dA = (ir[0].a + ir[0].b) / 2, dB = (ir[1].a + ir[1].b) / 2;
     const asym = Math.abs(dA - dB) / Math.max(dA, dB);
@@ -144,6 +144,21 @@ export function faceStillSignals(det: FaceDet, g: Gray, rgb: ImageData): Signal[
     const bad = Math.max(ramp(asym, 0.1, 0.3), ramp(round, 0.82, 0.55));
     out.push(mk('face.iris', 0.4 + 0.5 * bad, 0.25 * ramp(Math.min(ir[0].r, ir[1].r), 3.2, 9), bad > 0.6 ? 'medium' : 'info',
       `iris Δ = ${fmt(asym * 100, 1)}% · roundness ${fmt(round, 2)}`, bad > 0.3 ? 'ex.irisAsym' : 'ex.irisOk', true, 'face', eyeRegion(ir[0])));
+  }
+
+  // --- canonical GAN-portrait alignment (FFHQ-style): StyleGAN-family face generators always emit a square frame with the
+  // eyes level, centred at (0.50, 0.47) and ~0.25 W apart. Real photos almost never land there by chance (real FFHQ dataset
+  // images do — so this cue alone can only make a verdict inconclusive; see fuse.ts).
+  {
+    const L = lm[468], R = lm[473];
+    const mx = (L.x + R.x) / 2, my = (L.y + R.y) / 2, iod = Math.hypot((R.x - L.x) * W, (R.y - L.y) * H) / W;
+    const roll = Math.abs(Math.atan2((R.y - L.y) * H, (R.x - L.x) * W) * 180 / Math.PI);
+    const em = Math.hypot((lm[13].x - mx) * W, (lm[13].y - my) * H) / W;
+    const square = Math.abs(W / H - 1) < 0.02;
+    const fit = square && Math.abs(mx - 0.5) < 0.03 && my > 0.44 && my < 0.5 && iod > 0.21 && iod < 0.28 && roll < 4 && em > 0.21 && em < 0.31;
+    out.push(mk('gen.alignment', fit ? 0.82 : 0.45, fit ? 0.5 : 0.08, fit ? 'medium' : 'info',
+      `eyes (${fmt(mx, 2)}, ${fmt(my, 2)}) · spacing ${fmt(iod, 2)}W · roll ${fmt(roll, 1)}°${square ? ' · square frame' : ''}`,
+      fit ? 'ex.alignGan' : 'ex.alignNatural', true, 'face', { x: mx - iod, y: my - iod * 0.6, w: iod * 2, h: iod * 1.2, label: 'alignment' }));
   }
 
   // --- lighting direction: face lateral gradient vs. background lateral gradient

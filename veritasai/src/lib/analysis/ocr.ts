@@ -129,3 +129,42 @@ export async function debugStrip(cv: HTMLCanvasElement, y0: number, y1: number, 
   const r = w ? await w.recognize(strip) : null;
   return { url: strip.toDataURL('image/png'), text: r?.data.text, words: (r ? wordsOf(r.data) : []).map((x) => `${x.text}:${Math.round(x.confidence)}`) };
 }
+
+// ---------------------------------------------------------------- garbled-text signature
+// Diffusion models render letter-like glyphs without spelling: signs, labels and logos read as near-words ("BAKRERY", "Csoffe").
+// We OCR the whole frame and score each confidently-read Latin word by how many of its letter pairs are common English bigrams.
+const BIGRAMS = new Set(('th he in er an re on at en nd ti es or te of ed is it al ar st to nt ng se ha as ou io le ve co me de hi ri ro ic ne ea ra ce li ch ll be ma si om ur ca el ta la ns di fo ho pe ec pr no ct us ac ot il tr ly nc et ut ss so rs un lo wa ge ie wh ee wi em ad ol rt po we na ul ni ts mo ow pa im mi ai sh ir su id os iv ia am fi ci vi pl ig tu ev ld ry mp fe bl ab gh ty op wo sa ay ex ke fr oo av ag if ap gr od bo sp rd do uc bu ei ov by rm ep tt oc fa ef cu rn sc gi da yo cr cl du ga qu ue ff ba ey ls va um pp ua up lu go ht ru ug ds lt pi rc rr eg au ck ew mu br bi pt ak pu ui rg ib tl ny ki rk ys ob mm fu ph og ms ye ud mb ip ub oi rl gu dr hr cc tw ft wn nu af hu nn eo vo rv nf xp gn sm fl iz ok nl my gl aw ju oa eq sy sl ps jo fl kn ks').split(' '));
+export interface TextScan { words: { text: string; conf: number; ok: number }[]; available: boolean }
+
+export async function scanBody(src: HTMLCanvasElement): Promise<TextScan> {
+  const w = await getWorker();
+  if (!w) return { words: [], available: false };
+  const scale = Math.min(1, 1400 / Math.max(src.width, src.height));
+  const [c, x] = canvasFrom(Math.round(src.width * scale), Math.round(src.height * scale));
+  x.drawImage(src, 0, 0, c.width, c.height);
+  try {
+    const { data } = await w.recognize(c, {}, { blocks: true } as never);
+    const words = wordsOf(data)
+      .map((v) => ({ text: v.text.replace(/[^A-Za-z]/g, ''), conf: v.confidence }))
+      .filter((v) => v.text.length >= 4 && v.conf >= 45 && !/^(.)\1+$/.test(v.text))
+      .map((v) => {
+        const s = v.text.toLowerCase(); let good = 0;
+        for (let i = 0; i < s.length - 1; i++) if (BIGRAMS.has(s.slice(i, i + 2))) good++;
+        return { ...v, ok: good / (s.length - 1) };
+      });
+    return { words, available: true };
+  } catch { return { words: [], available: true }; }
+}
+
+export function textSignal(t: TextScan): Signal | null {
+  if (!t.available || t.words.length < 2) return null;
+  const bad = t.words.filter((w) => w.ok < 0.5);
+  const good = t.words.filter((w) => w.ok >= 0.75);
+  const frac = bad.length / t.words.length;
+  const sample = (bad.length ? bad : good).slice(0, 3).map((w) => w.text).join(', ');
+  if (bad.length >= 2 && frac >= 0.5) {
+    return mk('gen.text', 0.8 + 0.12 * Math.min(1, (frac - 0.5) * 2), 0.45, 'medium', `${bad.length}/${t.words.length} words unreadable as language: ${sample}`, 'ex.textGarbled', true);
+  }
+  if (good.length >= 2 && frac < 0.25) return mk('gen.text', 0.3, 0.25, 'info', `${good.length} legible words: ${sample}`, 'ex.textLegible', true);
+  return null;
+}

@@ -23,20 +23,21 @@ const upstream = http.createServer((req, res) => {
   console.log('header badge:', badge);
   // real photo: heuristics say ~37% AI, the mock detector says 93% -> hybrid must move toward the API
   await p.selectOption('[data-testid=sample-select]', 'real-portrait');
-  await p.waitForSelector('[data-testid=result]', { timeout: 60000 });
+  await p.click('[data-testid=run-scan]');
+  await p.waitForSelector('[data-testid=verdict]', { timeout: 60000 });
   await p.waitForTimeout(500);
-  const ai = +(await p.textContent('[data-testid=pct-ai]'));
+  const ai = +(await p.$eval('[data-testid=pct-ai]', (e) => e.dataset.value));
   const prov = await p.textContent('text=VeritasAI proxy').catch(() => null);
-  const hasProv = await p.$('text=p(AI) 93%');
+  const hasProv = await p.$('text=p(AI) 93%').then(async (h) => h || (await p.click('[data-testid=technical] summary'), p.$('text=p(AI) 93%')));
   console.log('hybrid AI% =', ai, '| provider row:', !!hasProv);
   await p.screenshot({ path: process.argv[3] || '/tmp/proxy.png' });
   // failure path: kill upstream -> proxy 502 -> UI must degrade to local result with a note
   await new Promise((r) => upstream.close(r));
-  await p.click('text=New scan');
   await p.selectOption('[data-testid=sample-select]', 'real-temple');
-  await p.waitForSelector('[data-testid=result]', { timeout: 60000 });
+  await p.click('[data-testid=run-scan]');
+  await p.waitForSelector('[data-testid=verdict]', { timeout: 60000 });
   await p.waitForTimeout(500);
-  const ai2 = +(await p.textContent('[data-testid=pct-ai]'));
+  const ai2 = +(await p.$eval('[data-testid=pct-ai]', (e) => e.dataset.value));
   const note = await p.$('text=detection APIs failed');
   console.log('API-down fallback AI% =', ai2, '| failure note shown:', !!note);
   const okAll = /Live API/.test(badge) && ai > 60 && !!hasProv && ai2 < 50 && !!note;

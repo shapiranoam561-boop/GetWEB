@@ -12,7 +12,7 @@ export function Dropzone({ onPick, onFiles }: { onPick: () => void; onFiles: (f:
       onDrop={(e) => { e.preventDefault(); setOver(false); onFiles(Array.from(e.dataTransfer.files)); }}
       onClick={onPick} role="button" tabIndex={0} data-testid="dropzone"
       onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && onPick()}
-      className={cx('mx-auto flex max-w-2xl cursor-pointer flex-col items-center gap-3 rounded-xl border border-dashed px-6 py-16 text-center transition',
+      className={cx('flex min-h-[440px] cursor-pointer flex-col items-center justify-center gap-3 rounded-xl border border-dashed px-6 py-16 text-center transition',
         over ? 'border-signal bg-signal-soft' : 'border-line bg-obsidian-850 hover:border-ink-500')}
     >
       <Icon name="upload" className="h-6 w-6 text-signal" />
