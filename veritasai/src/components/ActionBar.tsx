@@ -15,6 +15,8 @@ export function ActionBar({ staged, busy, hasResult, sens, onPick, onSample, onC
   const { t, lang } = useT();
   const ctl = 'h-10 rounded-full border border-line bg-white text-[13px] font-medium text-ink-300 outline-none transition hover:border-teal/50 hover:text-teal-dark focus-visible:ring-2 focus-visible:ring-teal-ring disabled:opacity-45';
   const canRun = !!staged && !busy;
+  // Phones get the short placeholder so the native select never clips mid-word.
+  const narrow = typeof window !== 'undefined' && window.matchMedia?.('(max-width: 767px)').matches;
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-3 z-30 px-3 sm:bottom-5" data-testid="action-bar">
       <div className="pointer-events-auto mx-auto flex max-w-[1000px] flex-wrap items-center gap-2 rounded-[28px] border border-line bg-white/95 p-2 shadow-pill backdrop-blur sm:flex-nowrap sm:rounded-full">
@@ -36,7 +38,7 @@ export function ActionBar({ staged, busy, hasResult, sens, onPick, onSample, onC
           </button>
           <select className={cx(ctl, 'w-[128px] px-3 md:w-[180px]')} data-testid="sample-select" disabled={!!busy} value="" aria-label={t('ui.samples')}
             onChange={(e) => { const s = SAMPLES.find((x) => x.id === e.target.value); if (s) onSample(s); }}>
-            <option value="">{t('ui.pick')}</option>
+            <option value="">{narrow ? t('ui.samples') : t('ui.pick')}</option>
             <optgroup label={t('samples.real')}>{SAMPLES.filter((s) => s.expected === 'authentic').map((s) => <option key={s.id} value={s.id}>{s.title[lang]}</option>)}</optgroup>
             <optgroup label={t('samples.ai')}>{SAMPLES.filter((s) => s.expected === 'ai').map((s) => <option key={s.id} value={s.id}>{s.title[lang]}</option>)}</optgroup>
           </select>
@@ -48,7 +50,7 @@ export function ActionBar({ staged, busy, hasResult, sens, onPick, onSample, onC
         {/* primary action */}
         <button onClick={onRun} disabled={!canRun} data-testid="run-scan"
           className={cx('relative inline-flex h-12 w-full items-center justify-between gap-4 overflow-hidden rounded-full ps-5 pe-2 text-start transition sm:w-auto sm:min-w-[236px]',
-            canRun ? 'bg-teal text-white shadow-[0_8px_20px_rgba(18,159,169,0.35)] hover:bg-teal-dark active:scale-[0.99]' : busy ? 'bg-teal text-white' : 'cursor-not-allowed bg-obsidian-700 text-ink-500')}>
+            canRun ? 'bg-teal-dark text-white shadow-[0_8px_20px_rgba(11,122,131,0.32)] hover:bg-navy active:scale-[0.99]' : busy ? 'bg-teal-dark text-white' : 'cursor-not-allowed bg-obsidian-700 text-ink-500')}>
           {busy && <span className="absolute inset-y-0 start-0 bg-white/15 transition-[width] duration-300" style={{ width: `${busy.pct}%` }} />}
           <span className="relative leading-tight">
             <span className="block text-[14.5px] font-bold">{busy ? `${t('ui.scanning')} ${Math.round(busy.pct)}%` : hasResult ? t('ui.rescan') : t('ui.run')}</span>

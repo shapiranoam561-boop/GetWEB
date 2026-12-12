@@ -3,6 +3,14 @@ export type Severity = 'info' | 'low' | 'medium' | 'high';
 export type MediaKind = 'image' | 'video' | 'audio';
 export type Verdict = 'ai' | 'authentic' | 'inconclusive';
 export type Sensitivity = 'balanced' | 'strict';
+export type ConfidenceLevel = 'low' | 'moderate' | 'high';
+
+/**
+ * Something that limits what the scan can conclude. Every limit is shown to the user; `blocking` limits force
+ * an "Inconclusive / cannot determine" verdict because the evidence they affect cannot be trusted.
+ */
+export type LimitCode = 'decode-failed' | 'partial-decode' | 'too-short' | 'low-res' | 'ai-edited' | 'edited' | 'weak-evidence' | 'no-checks' | 'provider-failed';
+export interface Limit { code: LimitCode; blocking: boolean; detail?: string }
 
 /** One measured forensic signal. `aiScore` is 0..1 where 0.5 is neutral. */
 export interface Signal {
@@ -41,7 +49,10 @@ export interface ProviderOutcome {
   providerId: string;
   providerName: string;
   ok: boolean;
+  /** An i18n key (pe.*) describing the failure in plain language. */
   error?: string;
+  /** Technical detail for the failure (HTTP status, server message). */
+  errorDetail?: string;
   /** 0..1 */
   aiProbability?: number;
   raw?: unknown;
@@ -100,7 +111,14 @@ export interface AnalysisResult {
   notes: string[];
   sensitivity: Sensitivity;
   /** which decision rule produced the final probability */
-  rule: 'definitive-ai' | 'definitive-real' | 'fingerprint' | 'burden-clean' | 'burden-single' | 'multi-family' | 'strict';
+  rule: 'definitive-ai' | 'definitive-real' | 'fingerprint' | 'burden-clean' | 'burden-single' | 'multi-family' | 'strict' | 'blocked';
+  /** coarse, evidence-based confidence band shown to the user instead of a precise-looking number */
+  confidenceLevel: ConfidenceLevel;
+  /** for an inconclusive verdict: which way the (insufficient) evidence leaned, if at all */
+  lean?: 'ai' | 'real';
+  /** false when no forensic score could be computed at all (e.g. the file could not be decoded) */
+  scored: boolean;
+  limits: Limit[];
   strongFamilies: string[];
   /** OCR text found in the frame margins (if OCR ran) */
   ocrText?: string;

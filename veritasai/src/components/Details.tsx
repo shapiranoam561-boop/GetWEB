@@ -1,5 +1,6 @@
 import { useT } from '../i18n';
 import { bytes, dur } from '../lib/format';
+import { providerError } from '../lib/signs';
 import type { AnalysisResult } from '../lib/types';
 import { Chip, Icon, Panel } from './ui';
 
@@ -32,7 +33,7 @@ export function Providers({ r }: { r: AnalysisResult }) {
         {r.providers.map((p) => (
           <div key={p.providerId} className="flex items-center justify-between gap-3 rounded-lg border border-line px-3 py-2">
             <span className="text-ink-200">{p.providerName}</span>
-            {p.ok ? <Chip tone="signal">{t('prov.ok')} {Math.round((p.aiProbability ?? 0) * 100)}%</Chip> : <Chip tone="ai" className="max-w-[60%] truncate">{p.error}</Chip>}
+            {p.ok ? <Chip tone="signal">{t('prov.ok')} {Math.round((p.aiProbability ?? 0) * 100)}%</Chip> : <span title={p.errorDetail} className="max-w-[60%]"><Chip tone="ai" className="max-w-full truncate">{providerError(p, t)}</Chip></span>}
           </div>
         ))}
       </div>

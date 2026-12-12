@@ -12,6 +12,8 @@ export function Evidence({ r, selected }: { r: AnalysisResult; selected?: Signal
   const [tab, setTab] = useState<Tab>(r.info.kind === 'audio' ? 'spectrogram' : 'original');
   const [fi, setFi] = useState(Math.floor(r.frames.length / 2));
   const [overlay, setOverlay] = useState(true);
+  const undecodable = r.limits.some((l) => l.code === 'decode-failed') && r.frames.length === 0 && r.info.kind !== 'audio';
+  const coarse = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
   const [loupe, setLoupe] = useState(true);
   const [pos, setPos] = useState<{ x: number; y: number; px: number; py: number } | null>(null);
   const media = useRef<HTMLImageElement | HTMLVideoElement | null>(null);
@@ -46,7 +48,7 @@ export function Evidence({ r, selected }: { r: AnalysisResult; selected?: Signal
   return (
     <Panel title={t('ev.title')} right={
       <div className="flex items-center gap-1.5">
-        {showMedia && tab === 'original' && (
+        {showMedia && tab === 'original' && !undecodable && (
           <>
             <Toggle on={overlay} onClick={() => setOverlay(!overlay)}>{t('ev.overlay')}</Toggle>
             <Toggle on={loupe} onClick={() => setLoupe(!loupe)}>{t('ev.loupe')}</Toggle>
@@ -63,8 +65,14 @@ export function Evidence({ r, selected }: { r: AnalysisResult; selected?: Signal
         )}
 
         <div className="grid place-items-center rounded-xl border border-line bg-obsidian-950 [background-size:20px_20px] p-3">
-          {showMedia ? (
-            <div className="relative inline-block max-w-full select-none" onMouseMove={onMove} onMouseLeave={() => setPos(null)} style={{ cursor: loupe && tab === 'original' ? 'crosshair' : 'default' }}>
+          {undecodable ? (
+            <div className="flex max-w-sm flex-col items-center gap-3 py-14 text-center" data-testid="evidence-failed">
+              <span className="grid h-12 w-12 place-items-center rounded-2xl bg-gold-soft"><Icon name="alert" className="h-6 w-6 text-gold-dark" /></span>
+              <p className="text-sm font-semibold text-navy">{t('ui.stageFailed')}</p>
+              <p className="text-xs leading-relaxed text-ink-400">{t('ev.undecodable')}</p>
+            </div>
+          ) : showMedia ? (
+            <div className="relative inline-block max-w-full select-none" onPointerMove={onMove} onPointerDown={onMove} onPointerLeave={(e) => { if (e.pointerType === 'mouse') setPos(null); }} style={{ cursor: loupe && tab === 'original' ? 'crosshair' : 'default' }}>
               {isVideo && tab === 'original' ? (
                 <video ref={(el) => { video.current = el; media.current = el; }} src={r.previewUrl} muted playsInline preload="auto" className="block max-h-[520px] max-w-full rounded-md" data-testid="video-el" />
               ) : src ? (
@@ -101,7 +109,7 @@ export function Evidence({ r, selected }: { r: AnalysisResult; selected?: Signal
             </div>
           )}
         </div>
-        {tab === 'original' && loupe && showMedia && <p className="mt-2 text-center text-[11px] text-ink-500">{t('ev.loupeHint')}</p>}
+        {tab === 'original' && loupe && showMedia && !undecodable && <p className="mt-2 text-center text-[11px] text-ink-500">{t(coarse ? 'ev.loupeHintTouch' : 'ev.loupeHint')}</p>}
 
         {isVideo && tab === 'original' && r.frames.length > 0 && (
           <div className="mt-4 space-y-3" data-testid="scrubber">

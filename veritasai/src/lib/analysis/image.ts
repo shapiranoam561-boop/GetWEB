@@ -214,6 +214,7 @@ export function provenanceSignal(m: MetaFinding, kind: 'image' | 'video' | 'audi
     const what = m.c2paAiAssertion ? 'C2PA/IPTC "trainedAlgorithmicMedia"' : m.generationParams ? 'prompt/sampler parameters' : m.generatorTags.join(', ');
     return { ...mk('meta.provenance', 0.98, 1, 'high', what, 'ex.metaAi', true, pillar), definitive: 'ai' };
   }
+  if (m.aiEdited) return mk('meta.provenance', 0.72, 0.45, 'medium', `AI editing reported: ${m.aiEditTags.join(', ')}`, 'ex.metaAiEdit', true, pillar);
   if (m.cameraProof >= 0.6) return { ...mk('meta.provenance', 0.04, 1, 'low', m.cameraSummary, 'ex.metaCameraStrong', true, pillar), definitive: 'real' };
   if (m.cameraProof >= 0.35) return mk('meta.provenance', 0.12, 0.7, 'low', m.cameraSummary, 'ex.metaCamera', true, pillar);
   if (m.c2pa) return mk('meta.provenance', 0.3, 0.45, 'info', 'C2PA manifest present (no AI assertion)', 'ex.metaC2pa', true, pillar);

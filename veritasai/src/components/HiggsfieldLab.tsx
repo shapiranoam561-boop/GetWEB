@@ -63,7 +63,7 @@ export function HiggsfieldLab({ onClose, onAsset, onSample }: { onClose: () => v
               className="mt-2 w-full resize-none rounded-lg border border-line bg-obsidian-850 p-3 text-[13px] leading-relaxed text-ink-200 outline-none focus:border-signal" />
             <button onClick={generate} disabled={!ready || busy || !prompt.trim()} data-testid="hf-generate"
               className={cx('mt-3 inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg text-[13px] font-semibold transition',
-                ready && !busy ? 'bg-signal text-white hover:bg-[#0E8A94]' : 'cursor-not-allowed bg-obsidian-700 text-ink-500')}>
+                ready && !busy ? 'bg-teal-dark text-white hover:bg-navy' : 'cursor-not-allowed bg-obsidian-700 text-ink-500')}>
               {busy && <span className="vx-spin h-3.5 w-3.5 rounded-full border-2 border-white/40 border-t-white" />}
               {busy ? `${t('lab.generating')} ${job ? `· ${job.status}` : ''}` : t('lab.generate')}
             </button>

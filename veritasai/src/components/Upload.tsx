@@ -25,7 +25,7 @@ export function Dropzone({ onPick, onFiles }: { onPick: () => void; onFiles: (f:
         <p className="text-lg font-bold tracking-tight text-navy">{t('drop.title')}</p>
         <p className="mx-auto mt-1.5 max-w-md text-sm leading-relaxed text-ink-400">{t('drop.hint')}</p>
       </div>
-      <span className="relative mt-1 inline-flex items-center gap-2 rounded-full bg-teal px-5 py-2.5 text-sm font-semibold text-white shadow-[0_8px_20px_rgba(18,159,169,0.3)] transition group-hover:bg-teal-dark">
+      <span className="relative mt-1 inline-flex items-center gap-2 rounded-full bg-teal-dark px-5 py-2.5 text-sm font-semibold text-white shadow-[0_8px_20px_rgba(11,122,131,0.3)] transition group-hover:bg-navy">
         <Icon name="upload" className="h-4 w-4" strokeWidth={2} />{t('drop.browse')}
       </span>
       <div className="relative mt-3 flex flex-wrap justify-center gap-2">

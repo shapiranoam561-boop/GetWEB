@@ -1,7 +1,10 @@
 # VeritasAI — synthetic-media forensics
 
-Dark, bilingual (EN / עברית, RTL-aware) React + TypeScript + Tailwind app that inspects **images, videos and audio** for
+Bilingual (EN / עברית, RTL-aware) React + TypeScript + Tailwind app that inspects **images, videos and audio** for
 AI-generation / deepfake indicators **entirely in the browser**, and optionally fuses the result with an external detector.
+
+> **Detection is probabilistic and can be wrong in both directions. A verdict is an indicator, not proof.**
+> When the evidence is weak the app says *Inconclusive / cannot determine* instead of guessing.
 
 ```bash
 npm install
@@ -20,10 +23,31 @@ npm run proxy      # optional detection proxy on :8787 (server/proxy.mjs)
 | Video temporal | luminance flicker · motion-compensated detail persistence (block matching) · motion-field coherence · motion-blur↔sharpness · identity drift (3-D landmark ratios) · landmark micro-jitter |
 | Audio | spectral cliff (vocoder band-limit) · pitch dynamics + cycle jitter (autocorrelation) · pauses: digital silence / room tone · envelope dynamics · spectrogram |
 
-Signals are fused by damped log-odds pooling (`src/lib/fuse.ts`). % AI + % Not AI always sum to 100.
-Verdict: ≥58 % AI → **AI**, ≤42 % → **לא AI / Not AI**, otherwise *Inconclusive* (strict: 55 / 45); heuristic mode caps
-confidence at 90 % and never claims certainty unless provenance metadata explicitly declares AI generation. The verdict panel
-lists the specific **AI signs found** and the checks that came back clean, each with its category and raw measurement.
+Signals are fused by damped log-odds pooling (`src/lib/fuse.ts`) into a heuristic **AI-likelihood score** (shown as
+AI / Not AI, summing to 100). It is *not* a calibrated probability, and the UI says so.
+
+### Verdicts — exactly three, never forced
+| Verdict | When |
+|---|---|
+| **Likely AI-generated** | score ≥ 58 % (strict 55 %) *and* enough independent evidence (confidence ≥ 30, coverage ≥ 20 %), or explicit AI-generation provenance |
+| **Likely real (not AI-generated)** | score ≤ 42 % (strict 45 %) *and* enough evidence — typically intact camera metadata plus clean pixel checks |
+| **Inconclusive / cannot determine** | anything in between, weak/thin evidence, or a quality gate below |
+
+**Quality gates → always Inconclusive, with the reason shown:** file could not be decoded (unsupported codec such as
+HEVC in Chromium, damaged/truncated file) · video shorter than 1.5 s or fewer than 6 readable frames · shortest side under
+200 px · audio shorter than 2 s · many repeated/frozen frames (partial decode) · metadata reports AI *editing*
+(generative fill, composite with AI) — an edited real photo is not "AI-generated", and cannot be cleared as real either.
+The only exception: explicit AI-generation provenance (C2PA `trainedAlgorithmicMedia`, generator parameters) still yields
+*Likely AI-generated*, because the claim does not depend on pixel quality.
+
+**Confidence** (Low < 45 ≤ Moderate < 70 ≤ High) measures how strongly the evidence supports the verdict, not the chance
+that it is right. On-device heuristics alone are capped at 85; camera metadata alone at 80; metadata that reports editing at
+69; any Inconclusive result at 44.
+
+**Three separate evidence states** (`src/lib/signs.ts`), kept apart in code and UI:
+*AI signals detected* (measured, pointing to AI) · *No AI signals found* (measured, consistent with a real capture — which
+is not proof of authenticity) · *Unable to verify* (not measured, ambiguous, no face/audio/metadata, API failed). The
+evidence breakdown marks a group *Not applicable* when it cannot apply to the media type (e.g. voice for a still image).
 
 ### Workflow
 Drop / browse / pick a sample → the media is *staged* in the inspector (nothing runs yet) → the bottom action bar's primary
@@ -38,9 +62,16 @@ live stage list → verdict. *Clear* resets; switching sensitivity re-fuses the 
    npm run proxy && npm run build
    ```
 2. **Custom endpoint** – `VITE_VERITAS_CUSTOM_URL` (+ `_KEY`): multipart `file`, `kind` → JSON `{"ai_probability": 0..1}`.
-3. **Direct vendor** (dev only; secrets reach the browser): `VITE_SIGHTENGINE_USER/SECRET`, `VITE_HIVE_API_KEY`.
+3. **Direct vendor** (`npm run dev` only): `VITE_SIGHTENGINE_USER/SECRET`, `VITE_HIVE_API_KEY`. Anything in a `VITE_`
+   variable is compiled into the public JavaScript bundle, so **production builds ignore these keys**; use the proxy.
 Providers live in `src/lib/providers/index.ts` (add a class implementing `DetectionProvider`). The UI badge switches from
-**Heuristic mode** to **Live API + on-device**; API failures degrade gracefully with a note. Hybrid = 0.75·API + 0.25·local.
+**Heuristic mode** to **Live API + on-device**. Every request has a 60 s timeout; failures are reported in plain language
+(rate limit, rejected key, file too large, service error, timeout, unreachable, unexpected response) and the result falls
+back to on-device evidence with an *Unable to verify* entry. Hybrid = 0.75·API + 0.25·local.
+
+The proxy validates input before calling any vendor: `kind` must be image/video/audio, the file's type must match it,
+empty files are rejected, and the body is capped at `MAX_MB` while streaming (so chunked uploads cannot bypass it). It
+returns 429 when every upstream is rate-limited and 504 when every upstream times out (`UPSTREAM_TIMEOUT_S`, default 50).
 Reality Defender and other async APIs: implement the polling flow inside your custom endpoint / proxy provider.
 
 ## Higgsfield Lab (optional)
@@ -62,9 +93,9 @@ is configurable. Without a proxy the Lab shows *not configured* and only the lib
 
 Provenance is weighed before pixels, and pixel statistics need *independent* agreement before they can call a photo AI:
 
-1. **Metadata** (JPEG APP1/EXIF/XMP, PNG text chunks, WEBP RIFF, MP4 atoms, C2PA/JUMBF). Rich camera EXIF (Apple/Samsung/Canon/Sony/Nikon make+model, lens, f-number, ISO, exposure, GPS, MakerNote) is strong proof of a real capture; generator parameters / `trainedAlgorithmicMedia` / Midjourney, DALL·E, SD, ComfyUI, Firefly, Flux, Imagen, Sora, Runway, Kling tags are definitive AI.
+1. **Metadata** (JPEG APP1/EXIF/XMP, PNG text chunks, WEBP RIFF, MP4 atoms, C2PA/JUMBF). Rich camera EXIF (Apple/Samsung/Canon/Sony/Nikon make+model, lens, f-number, ISO, exposure, GPS, MakerNote) is strong *evidence* of a real capture (metadata can be copied, so it never overrides independent AI signs); generator parameters / `trainedAlgorithmicMedia` / Midjourney, DALL·E, SD, ComfyUI, Flux, Imagen, Sora, Runway, Kling tags are treated as AI-generation provenance. `compositeWithTrainedAlgorithmicMedia`, generative fill and ambiguous vendor names (Firefly, Gemini, OpenAI, SynthID — used by editing tools too) count as **AI editing**, which makes the result Inconclusive rather than "AI-generated".
 2. **Margin OCR** (tesseract.js, English + Hebrew) reads corner/edge strips: "Shot on iPhone", date stamps → authentic; "Made with AI", "הוכן באמצעות AI", Midjourney/DALL·E/Gemini/Runway/Sora labels → AI.
-3. **Burden of proof.** Signals are grouped into independent families (periodic up-sampling, smoothness, consistency, face geometry, temporal, audio). With no provenance: zero strong families → score ×0.4, one family → capped, two or more → full pooling. Smoothing / compression / HDR alone therefore never reaches "AI". JPEG quality is estimated from the quantisation table so social-media re-encodes do not read as "missing sensor noise".
+3. **Burden of proof.** Signals are grouped into independent families (periodic up-sampling, smoothness, consistency, face geometry, temporal, audio). With no provenance: zero strong families → score capped at 50 % (absence of AI artefacts is *not* evidence of a real capture, so it no longer pushes the score towards "real"), one family → capped at 55 %, two or more → full pooling. Smoothing / compression / HDR alone therefore never reaches "AI". JPEG quality is estimated from the quantisation table so social-media re-encodes do not read as "missing sensor noise".
 4. **Sensitivity** — *Balanced · social-media tolerant* (default) or *Strict forensic* (header toggle; re-fuses instantly without re-scanning).
 
 ## Samples & verification

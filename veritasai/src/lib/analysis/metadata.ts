@@ -11,6 +11,9 @@ export interface MetaFinding {
   /** true only when an IPTC/C2PA digital-source-type says the media was algorithmically generated */
   c2paAiAssertion: boolean;
   generatorTags: string[];
+  /** IPTC "compositeWithTrainedAlgorithmicMedia" or an AI-editing tool name: parts of a (possibly real) capture were AI-edited */
+  aiEdited: boolean;
+  aiEditTags: string[];
   /** PNG 'parameters' / ComfyUI 'prompt' style generation metadata */
   generationParams: boolean;
   editedBy: string[];
@@ -28,7 +31,12 @@ export interface MetaFinding {
 }
 
 const GEN_RE = /\b(midjourney|dall[\s·\-_.]?e(?:[\s-]?[23])?|openai|adobe firefly|firefly|stable[\s_-]?diffusion|sdxl|comfyui|automatic1111|invokeai|novelai|leonardo\.ai|ideogram|google imagen|imagen[\s-]?\d|gemini|flux\.1|black forest labs|runwayml?|sora|pika labs|kling|luma dream machine|synthid|bing image creator|craiyon|nightcafe|dreamstudio|playground ?ai|civitai|hailuo|veo ?[23])\b/i;
-const AI_SRC_RE = /(trainedAlgorithmicMedia|compositeWithTrainedAlgorithmicMedia|algorithmicMedia|c2pa\.ai_generated|ai[_-]?generated)/i;
+/** fully generated: IPTC digital-source-type "trainedAlgorithmicMedia" / "algorithmicMedia" (not the "composite…" variant), C2PA ai_generated */
+const AI_SRC_RE = /((?<!compositeWith)trainedAlgorithmicMedia|(?<![a-z])algorithmicMedia|c2pa\.ai_generated|ai[_-]?generated)/i;
+/** AI-assisted edit of a capture (Photoshop generative fill, phone "magic eraser"-style tools): not evidence that the whole file is generated */
+const AI_EDIT_RE = /(compositeWithTrainedAlgorithmicMedia|compositeSynthetic|generative fill|magic editor|magic eraser|edited with (?:google )?ai)/i;
+/** tool names that appear in both generated files and AI-assisted edits of real photos */
+const AMBIGUOUS_GEN = /^(adobe firefly|firefly|gemini|openai|synthid)$/i;
 const EDITOR_RE = /(photoshop|lightroom|gimp|affinity|canva|snapseed|facetune|picsart|capture one|paint\.net)/i;
 
 const latin1 = (b: Uint8Array, s = 0, e = b.length) => {
@@ -80,7 +88,7 @@ function parseTiff(b: Uint8Array, base: number, out: Record<string, string>) {
 
 export function inspectMetadata(buf: ArrayBuffer, mime: string, name: string): MetaFinding {
   const b = new Uint8Array(buf);
-  const f: MetaFinding = { exif: {}, hasExif: false, hasCameraFields: false, c2pa: false, c2paAiAssertion: false, generatorTags: [], generationParams: false, editedBy: [], format: 'unknown', notes: [], cameraProof: 0, cameraSummary: '', exifInconsistent: false };
+  const f: MetaFinding = { exif: {}, hasExif: false, hasCameraFields: false, c2pa: false, c2paAiAssertion: false, generatorTags: [], aiEdited: false, aiEditTags: [], generationParams: false, editedBy: [], format: 'unknown', notes: [], cameraProof: 0, cameraSummary: '', exifInconsistent: false };
   const textBlobs: string[] = [];
 
   if (b[0] === 0xff && b[1] === 0xd8) {
@@ -156,7 +164,11 @@ export function inspectMetadata(buf: ArrayBuffer, mime: string, name: string): M
   const hay = all + '\n' + Object.values(f.exif).join('\n');
   for (const m of hay.matchAll(new RegExp(GEN_RE.source, 'gi'))) gm.add(m[1].toLowerCase());
   // "Lavf"/"libvpx" etc. are ordinary encoders, not generators
-  f.generatorTags = [...gm];
+  f.generatorTags = [...gm].filter((g) => !AMBIGUOUS_GEN.test(g));
+  const editTags = new Set<string>([...gm].filter((g) => AMBIGUOUS_GEN.test(g)));
+  for (const m of all.matchAll(new RegExp(AI_EDIT_RE.source, 'gi'))) editTags.add(m[1]);
+  f.aiEditTags = [...editTags];
+  f.aiEdited = f.aiEditTags.length > 0 && !f.c2paAiAssertion && !f.generationParams && !f.generatorTags.length;
   const ed = new Set<string>();
   for (const m of hay.matchAll(new RegExp(EDITOR_RE.source, 'gi'))) ed.add(m[1].toLowerCase());
   f.editedBy = [...ed];

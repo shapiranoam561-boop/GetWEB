@@ -16,26 +16,41 @@ export interface VideoAnalysis {
   keyCanvas?: HTMLCanvasElement;
   /** two larger frames (middle + last) for margin OCR */
   ocrCanvases: HTMLCanvasElement[];
+  /** fraction of sampled frames that decoded pixel-identical to the previous one (truncated file / frozen stream / still image) */
+  repeatedFrames: number;
 }
 
 function seek(v: HTMLVideoElement, t: number): Promise<void> {
   return new Promise((res, rej) => {
     const done = () => { v.removeEventListener('seeked', done); clearTimeout(to); res(); };
-    const to = setTimeout(() => { v.removeEventListener('seeked', done); rej(new Error('seek timeout')); }, 8000);
+    const to = setTimeout(() => { v.removeEventListener('seeked', done); rej(new Error('decode: seek')); }, 8000);
     v.addEventListener('seeked', done);
     v.currentTime = t;
   });
 }
 
-export function loadVideo(url: string): Promise<HTMLVideoElement> {
+export function loadVideo(url: string, timeoutMs = 20000): Promise<HTMLVideoElement> {
   return new Promise((res, rej) => {
     const v = document.createElement('video');
     v.muted = true; v.preload = 'auto'; v.playsInline = true; v.crossOrigin = 'anonymous';
-    v.onloadeddata = () => res(v);
-    v.onerror = () => rej(new Error('This browser cannot decode the video (codec unsupported). Try WebM/VP9 or H.264 MP4 in Chrome/Edge/Safari.'));
+    const to = setTimeout(() => { v.removeAttribute('src'); rej(new Error('decode: timeout')); }, timeoutMs);
+    v.onloadeddata = () => { clearTimeout(to); res(v); };
+    v.onerror = () => { clearTimeout(to); rej(new Error('decode: codec')); };
     v.src = url;
     v.load();
   });
+}
+
+/** Streams recorded in the browser (MediaRecorder WebM) report an infinite duration until the end has been seeked once. */
+async function resolveDuration(v: HTMLVideoElement): Promise<number> {
+  if (isFinite(v.duration) && v.duration > 0) return v.duration;
+  await new Promise<void>((res) => {
+    const done = () => { v.removeEventListener('durationchange', done); clearTimeout(to); res(); };
+    const to = setTimeout(done, 5000);
+    v.addEventListener('durationchange', done);
+    v.currentTime = 1e7;
+  });
+  return isFinite(v.duration) ? v.duration : 0;
 }
 
 interface MV { dx: number; dy: number; err: number }
@@ -106,9 +121,9 @@ export async function analyzeVideo(
 ): Promise<VideoAnalysis> {
   progress('stage.decode', 3);
   const v = await loadVideo(url);
-  const dur = isFinite(v.duration) ? v.duration : 0;
+  const dur = await resolveDuration(v);
   const vw = v.videoWidth, vh = v.videoHeight;
-  if (!vw || !vh || dur <= 0) throw new Error('Video has no readable dimensions or duration.');
+  if (!vw || !vh || dur <= 0) throw new Error('decode: no-frames');
   // sampling plan: ~10 fps, capped at 90 frames
   const nFrames = clamp(Math.round(dur * 10), 8, 90);
   const times = Array.from({ length: nFrames }, (_, i) => Math.min(dur - 0.05, (i + 0.5) * (dur / nFrames)));
@@ -218,5 +233,13 @@ export async function analyzeVideo(
     series.push({ label: 'blink', values: faceFrames.map((f) => (f.det ? (f.det.blend.eyeBlinkLeft + f.det.blend.eyeBlinkRight) / 2 : 0)) });
     series.push({ label: 'jaw-open', values: faceFrames.map((f) => (f.det ? f.det.blend.jawOpen : 0)) });
   }
-  return { signals, frames, series, width: vw, height: vh, duration: dur, sampledFps, keyCanvas, ocrCanvases, fps: undefined };
+  let same = 0;
+  for (let i = 1; i < grays.length; i++) {
+    const a = grays[i - 1].data, b = grays[i].data;
+    let d = 0;
+    for (let k = 0; k < a.length && d === 0; k += 3) d += Math.abs(a[k] - b[k]);
+    if (d === 0) same++;
+  }
+  const repeatedFrames = grays.length > 1 ? same / (grays.length - 1) : 0;
+  return { signals, frames, series, width: vw, height: vh, duration: dur, sampledFps, keyCanvas, ocrCanvases, fps: undefined, repeatedFrames };
 }

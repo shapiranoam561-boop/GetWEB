@@ -1,10 +1,12 @@
 // End-to-end UI checks on the production build. Usage: node tools/ui-test.cjs <outDir> [baseUrl]
 // Flow under test: stage media (sample / upload) -> press the primary "Run Forensic Scan" trigger
-// -> scan overlay + stage list -> verdict panel with exact AI / Not-AI split and the AI signs found.
+// -> scan overlay + stage list -> verdict panel with one of exactly three verdicts, a confidence level,
+// the limits on the result, and three separate lists: AI signals found / no AI signals / unable to verify.
 const { chromium } = require('playwright');
 const path = require('path');
 const os = require('os');
 const fs = require('fs');
+const { execFileSync } = require('child_process');
 const out = process.argv[2] || '.';
 const base = process.argv[3] || 'http://127.0.0.1:4173/';
 const results = [];
@@ -30,7 +32,10 @@ const ok = (n, c, d = '') => { results.push(!!c); console.log(`${c ? 'PASS' : 'F
     ai: +(await p.$eval('[data-testid=pct-ai]', (e) => e.dataset.value)),
     re: +(await p.$eval('[data-testid=pct-real]', (e) => e.dataset.value)),
     found: await p.$$eval('[data-testid=signs-found] [data-sign]', (els) => els.map((e) => e.dataset.sign)),
+    conf: await p.$eval('[data-testid=confidence]', (e) => e.dataset.level),
+    limits: await p.$$eval('[data-testid=limits] [data-limit]', (els) => els.map((e) => e.dataset.limit)),
   });
+  const VERDICTS = ['ai', 'authentic', 'inconclusive'];
   let sawOverlay = false, sawPanel = false;
   const run = async () => {
     await p.click('[data-testid=run-scan]');
@@ -58,12 +63,16 @@ const ok = (n, c, d = '') => { results.push(!!c); console.log(`${c ? 'PASS' : 'F
   ok('SD v1 image -> AI', r.v === 'ai', JSON.stringify(r));
   ok('% sums to 100', Math.abs(r.ai + r.re - 100) < 0.051);
   ok('AI signs list names the lattice fingerprint', r.found.includes('gen.grid'), r.found.join(','));
-  ok('verdict word is "AI"', (await p.textContent('[data-testid=verdict-badge]')).includes('AI'));
+  ok('verdict reads "Likely AI-generated"', (await p.textContent('[data-testid=verdict-badge]')).includes('Likely AI-generated'));
+  ok('confidence level shown', ['low', 'moderate', 'high'].includes(r.conf), r.conf);
+  ok('limitations disclaimer always visible', await p.isVisible('[data-testid=disclaimer]'));
+  ok('three evidence states rendered separately', !!(await p.$('[data-testid^=signs-found]')) && !!(await p.$('[data-testid^=signs-clear]')) && !!(await p.$('[data-testid=signs-unverified], [data-testid=signs-unverified-empty]')));
   ok('evidence breakdown lists 6 groups', (await p.$$('[data-testid=breakdown] [data-group]')).length === 6);
   await p.click('[data-testid=chip-meta]');
   await p.waitForTimeout(150);
   const metaIds = await p.$$eval('[data-testid=signs] [data-sign]', (els) => els.map((e) => e.dataset.sign));
-  ok('#Metadata chip filters the sign list', (metaIds.length > 0 || /No checks|אין בדיקות/.test(await p.textContent('[data-testid=signs]'))) && metaIds.every((x) => /^(meta|watermark)\./.test(x)), metaIds.join(','));
+  const metaUnv = await p.$$eval('[data-testid=signs-unverified] [data-unverified]', (els) => els.map((e) => e.dataset.unverified));
+  ok('#Metadata chip filters the sign list', metaIds.length + metaUnv.length > 0 && metaIds.every((x) => /^(meta|watermark)\./.test(x)), [...metaIds, ...metaUnv].join(','));
   await p.click('[data-testid=chip-signatures]');
   await p.waitForTimeout(150);
   const sigIds = await p.$$eval('[data-testid=signs-found] [data-sign]', (els) => els.map((e) => e.dataset.sign));
@@ -73,7 +82,7 @@ const ok = (n, c, d = '') => { results.push(!!c); console.log(`${c ? 'PASS' : 'F
 
   // 2 real smartphone photo
   r = await scan('real-iphone-portrait');
-  ok('real iPhone photo -> Not AI', r.v === 'authentic', JSON.stringify(r));
+  ok('real iPhone photo -> Likely real', r.v === 'authentic', JSON.stringify(r));
   ok('no AI signs on the real photo', r.found.length === 0, r.found.join(','));
   ok('clear checks listed', (await p.$$('[data-testid=signs-clear] [data-sign]')).length > 0);
 
@@ -81,12 +90,14 @@ const ok = (n, c, d = '') => { results.push(!!c); console.log(`${c ? 'PASS' : 'F
   await p.click('[data-testid=sens-strict]');
   await p.waitForTimeout(300);
   const rs = await read();
-  ok('strict mode keeps real photo Not AI', rs.v === 'authentic', JSON.stringify(rs));
+  ok('strict mode keeps real photo Likely real', rs.v === 'authentic', JSON.stringify(rs));
   await p.click('[data-testid=sens-balanced]');
 
   // 4 AI video
   r = await scan('ai-video-fixture');
-  ok('AI video -> AI', r.v === 'ai', JSON.stringify(r));
+  // The synthetic video fixture's evidence is weak (low confidence): it must not be forced into a verdict.
+  ok('weak-evidence video -> Inconclusive, never "real"', r.v === 'inconclusive', JSON.stringify(r));
+  ok('inconclusive explains which way it leans', /leans|balanced/.test(await p.textContent('[data-testid=verdict-why]')));
   ok('video scrubber present', !!(await p.$('[data-testid=scrubber]')));
   await p.fill('[data-testid=scrubber] input[type=range]', '5');
   await p.waitForTimeout(600);
@@ -96,7 +107,8 @@ const ok = (n, c, d = '') => { results.push(!!c); console.log(`${c ? 'PASS' : 'F
 
   // 5 real video, audio
   r = await scan('real-cockatoo');
-  ok('real video -> Not AI', r.v === 'authentic', JSON.stringify(r));
+  ok('real video -> not called AI', r.v !== 'ai', JSON.stringify(r));
+  ok('every verdict is one of the three', VERDICTS.includes(r.v));
   r = await scan('ai-voice');
   ok('AI voice -> AI', r.v === 'ai', JSON.stringify(r));
   ok('spectrogram shown', !!(await p.$('[data-testid=spectrogram]')));
@@ -105,7 +117,17 @@ const ok = (n, c, d = '') => { results.push(!!c); console.log(`${c ? 'PASS' : 'F
   await p.setInputFiles('[data-testid=file-input]', path.resolve('public/samples/real-flower.jpg'));
   await p.waitForSelector('[data-testid=stage-media]');
   r = await run();
-  ok('uploaded real JPG -> Not AI', r.v === 'authentic', JSON.stringify(r));
+  ok('uploaded real JPG -> not called AI', r.v !== 'ai', JSON.stringify(r));
+
+  // 6b quality gates: too-low resolution must be Inconclusive with the reason
+  let ff = true; const lowres = path.join(tmp, 'tiny.png');
+  try { execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', path.resolve('public/samples/ai-sd1-diffusion.png'), '-vf', 'scale=120:120', lowres]); } catch { ff = false; }
+  if (ff) {
+    await p.setInputFiles('[data-testid=file-input]', lowres);
+    await p.waitForSelector('[data-testid=stage-media]');
+    r = await run();
+    ok('120px AI image -> Inconclusive (low-res), not a guess', r.v === 'inconclusive' && r.limits.includes('low-res'), JSON.stringify(r));
+  } else console.log('SKIP  low-res gate (ffmpeg not available)');
 
   // 7 clear / reset
   await p.click('[data-testid=clear-btn]');
@@ -116,12 +138,30 @@ const ok = (n, c, d = '') => { results.push(!!c); console.log(`${c ? 'PASS' : 'F
   const bad = path.join(tmp, 'bad.txt'); fs.writeFileSync(bad, 'hello');
   await p.setInputFiles('[data-testid=file-input]', bad);
   ok('unsupported file -> error', !!(await p.waitForSelector('[data-testid=error]', { timeout: 5000 }).catch(() => null)));
+  ok('unsupported-file message is human-readable', /not a supported file/.test(await p.textContent('[data-testid=error]')), await p.textContent('[data-testid=error]'));
+  const empty = path.join(tmp, 'empty.mp4'); fs.writeFileSync(empty, '');
+  await p.setInputFiles('[data-testid=file-input]', empty);
+  await p.waitForTimeout(200);
+  ok('empty file -> clear message', /empty \(0 bytes\)/.test(await p.textContent('[data-testid=error]')));
   const cor = path.join(tmp, 'corrupt.png'); fs.writeFileSync(cor, Buffer.from('89504e470d0a1a0a0000', 'hex'));
   await p.setInputFiles('[data-testid=file-input]', cor);
   await p.waitForSelector('[data-testid=stage]');
   await p.click('[data-testid=run-scan]');
-  await p.waitForSelector('[data-testid=error]', { timeout: 15000 }).catch(() => null);
-  ok('corrupt image -> error, scan not stuck', !!(await p.$('[data-testid=error]')) && !(await p.$('[data-testid=scan-panel]')));
+  await p.waitForSelector('[data-testid=verdict], [data-testid=error]', { timeout: 15000 }).catch(() => null);
+  r = await read().catch(() => ({}));
+  ok('corrupt image -> Inconclusive "could not decode", scan not stuck', r.v === 'inconclusive' && r.limits.includes('decode-failed') && !(await p.$('[data-testid=scan-panel]')), JSON.stringify(r));
+  ok('undecodable file shows no score', !!(await p.$('[data-testid=no-score]')));
+
+  // 8b settings: URL validation + Escape closes
+  await p.click('[data-testid=settings-btn]');
+  await p.waitForSelector('[data-testid=settings]');
+  await p.fill('[data-testid=proxy-url]', 'not a url');
+  await p.click('[data-testid=settings-save]');
+  ok('settings rejects an invalid URL', !!(await p.$('[data-testid=url-error]')));
+  await p.fill('[data-testid=proxy-url]', '');
+  await p.keyboard.press('Escape');
+  await p.waitForTimeout(150);
+  ok('Escape closes settings', !(await p.$('[data-testid=settings]')));
 
   // 9 Hebrew / RTL
   await p.click('[data-testid=lang-toggle]');
@@ -131,11 +171,11 @@ const ok = (n, c, d = '') => { results.push(!!c); console.log(`${c ? 'PASS' : 'F
   await p.waitForSelector('[data-testid=stage-media]');
   ok('Hebrew trigger reads "בדיקה מעמיקה"', (await p.textContent('[data-testid=run-scan]')).includes('בדיקה מעמיקה'));
   r = await run();
-  ok('Hebrew AI verdict', r.v === 'ai' && (await p.textContent('[data-testid=verdict-badge]')).includes('AI'), JSON.stringify(r));
+  ok('Hebrew AI verdict', r.v === 'ai' && (await p.textContent('#verdict-title')).includes('AI'), JSON.stringify(r));
   await p.screenshot({ path: `${out}/12-hebrew.png` });
   await p.click('[data-testid=history-toggle] summary').catch(() => {});
   const hist = await p.$$('[data-testid=history] tbody tr');
-  ok('history has all scans', hist.length >= 7, String(hist.length));
+  ok('history has all scans', hist.length >= 8, String(hist.length));
   await p.click('[data-testid=lang-toggle]');
 
   // 10 mobile
@@ -144,6 +184,9 @@ const ok = (n, c, d = '') => { results.push(!!c); console.log(`${c ? 'PASS' : 'F
   ok('no horizontal overflow @390px', !(await p.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 2)));
   const bar = await p.$eval('[data-testid=run-scan]', (e) => { const r = e.getBoundingClientRect(); return r.right <= window.innerWidth + 1 && r.bottom <= window.innerHeight + 1 && r.width > 100; });
   ok('run trigger fully visible on mobile', bar);
+  ok('sensitivity switch reachable on mobile', await p.isVisible('[data-testid=sensitivity-mobile]'));
+  const order = await p.evaluate(() => { const v = document.querySelector('[data-testid=verdict]'), e = document.querySelector('[data-testid=evidence], [data-testid=video-el], [data-testid=media-el]'); return v && e ? v.getBoundingClientRect().top < e.getBoundingClientRect().top : null; });
+  ok('verdict comes before the media on mobile', order === true, String(order));
   await p.screenshot({ path: `${out}/13-mobile.png` });
 
   ok('no console/page errors', errs.length === 0, JSON.stringify(errs));

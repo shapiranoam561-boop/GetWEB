@@ -20,14 +20,7 @@ export function Header({ hybrid, busy, sens, onSettings, onHome, onSens, onLab }
         </button>
 
         <div className="ms-auto flex items-center gap-2">
-          <div className="hidden h-9 items-center rounded-full bg-white/10 p-1 sm:inline-flex" role="radiogroup" aria-label={t('sens.label')} data-testid="sensitivity">
-            {(['balanced', 'strict'] as const).map((m) => (
-              <button key={m} role="radio" aria-checked={sens === m} onClick={() => onSens(m)} data-testid={`sens-${m}`} disabled={busy}
-                className={cx('h-7 rounded-full px-3 text-xs font-medium transition', sens === m ? 'bg-teal text-white shadow' : 'text-white/70 hover:text-white')}>
-                {t(`sens.${m}`)}
-              </button>
-            ))}
-          </div>
+          <SensToggle sens={sens} onSens={onSens} busy={busy} className="hidden sm:inline-flex" testid="sensitivity" />
           <button onClick={onLab} data-testid="hf-open" className={ghost}>
             <Icon name="layers" className="h-3.5 w-3.5 text-gold" /><span className="hidden sm:inline">{t('ui.lab')}</span>
           </button>
@@ -35,13 +28,32 @@ export function Header({ hybrid, busy, sens, onSettings, onHome, onSens, onLab }
             <span className={cx('h-2 w-2 rounded-full', hybrid ? 'bg-real' : 'bg-gold')} />
             {hybrid ? t('mode.hybrid') : t('mode.heuristic')}
           </button>
-          <button onClick={onSettings} className="grid h-9 w-9 place-items-center rounded-full border border-white/15 text-white/80 transition hover:bg-white/10 hover:text-white" aria-label={t('mode.settings')}><Icon name="gear" /></button>
-          <button onClick={() => setLang(lang === 'en' ? 'he' : 'en')} className={ghost} data-testid="lang-toggle">
+          <button onClick={onSettings} className="grid h-9 w-9 place-items-center rounded-full border border-white/15 text-white/80 transition hover:bg-white/10 hover:text-white" aria-label={t('mode.settings')} data-testid="settings-btn"><Icon name="gear" /></button>
+          <button onClick={() => setLang(lang === 'en' ? 'he' : 'en')} className={ghost} data-testid="lang-toggle" lang={lang === 'en' ? 'he' : 'en'} aria-label={t('lang.aria')}>
             {t('lang.switch')}
           </button>
         </div>
       </div>
+      {/* Phones: the sensitivity switch gets its own row instead of disappearing. */}
+      <div className="flex items-center justify-between gap-3 border-t border-white/10 px-5 py-2 sm:hidden">
+        <span className="text-[11px] font-medium text-white/75">{t('sens.label')}</span>
+        <SensToggle sens={sens} onSens={onSens} busy={busy} className="inline-flex" testid="sensitivity-mobile" short />
+      </div>
     </header>
+  );
+}
+
+function SensToggle({ sens, onSens, busy, className, testid, short }: { sens: Sensitivity; onSens: (s: Sensitivity) => void; busy: boolean; className: string; testid: string; short?: boolean }) {
+  const { t } = useT();
+  return (
+    <div className={cx('h-9 items-center rounded-full bg-white/10 p-1', className)} role="radiogroup" aria-label={t('sens.label')} data-testid={testid}>
+      {(['balanced', 'strict'] as const).map((m) => (
+        <button key={m} role="radio" aria-checked={sens === m} onClick={() => onSens(m)} data-testid={testid === 'sensitivity' ? `sens-${m}` : undefined} disabled={busy} title={t(`sens.${m}Hint`)}
+          className={cx('h-7 rounded-full px-3 text-xs font-medium transition disabled:opacity-60', sens === m ? 'bg-teal-dark text-white shadow' : 'text-white/75 hover:text-white')}>
+          {t(short ? `sens.${m}Short` : `sens.${m}`)}
+        </button>
+      ))}
+    </div>
   );
 }
 

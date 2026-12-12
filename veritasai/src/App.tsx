@@ -14,10 +14,13 @@ import { Dropzone } from './components/Upload';
 import { PillarBars } from './components/Verdict';
 import { Icon } from './components/ui';
 import { LangContext, translate, type Lang } from './i18n';
-import { ACCEPT, analyzeFile, kindOf, refuse } from './lib/engine';
+import { ACCEPT, analyzeFile, InputError, refuse, validateFile } from './lib/engine';
 import { configuredProviders } from './lib/providers';
 import { mimeOf, type Sample } from './lib/samples';
 import type { AnalysisResult, Sensitivity, Signal } from './lib/types';
+
+/** Hard ceiling for one analysis (decoding + all checks + optional API). */
+const ANALYSIS_TIMEOUT_S = 180;
 
 export default function App() {
   const [lang, setLang] = useState<Lang>(() => (localStorage.getItem('veritas.lang') as Lang) || (navigator.language.startsWith('he') ? 'he' : 'en'));
@@ -25,7 +28,7 @@ export default function App() {
   const [staged, setStaged] = useState<Staged | null>(null);
   const [current, setCurrent] = useState<AnalysisResult | null>(null);
   const [busy, setBusy] = useState<{ stage: string; pct: number } | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ title: string; msg: string } | null>(null);
   const [selected, setSelected] = useState<Signal | null>(null);
   const [settings, setSettings] = useState(false);
   const [lab, setLab] = useState(false);
@@ -44,8 +47,12 @@ export default function App() {
 
   /** Load media into the inspector. Nothing is analysed until the user presses Run. */
   const stage = useCallback((file: File, sampleOf?: Staged['sampleOf']) => {
-    const kind = kindOf(file);
-    if (!kind) { setError(`${file.name}: ${translate(lang, 'drop.hint')}`); return; }
+    let kind;
+    try { kind = validateFile(file); } catch (e) {
+      const code = e instanceof InputError ? e.code : 'unsupported';
+      setError({ title: translate(lang, 'err.inputTitle'), msg: translate(lang, `err.${code}`, { x: e instanceof InputError ? e.detail : file.name }) });
+      return;
+    }
     setError(null); setCurrent(null); setSelected(null);
     setStaged((old) => { if (old) URL.revokeObjectURL(old.url); return { file, url: URL.createObjectURL(file), kind, sampleOf }; });
   }, [lang]);
@@ -55,23 +62,30 @@ export default function App() {
     running.current = true; setError(null); setSelected(null); setCurrent(null);
     setBusy({ stage: 'stage.metadata', pct: 1 });
     try {
-      const res = await analyzeFile(staged.file, { sampleOf: staged.sampleOf, sensitivity: sens, progress: (s, pct) => setBusy({ stage: s, pct }) });
+      // Watchdog: a stuck decoder or a hung API must never leave the user staring at a spinner.
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const watchdog = new Promise<never>((_, rej) => { timer = setTimeout(() => rej(new Error('watchdog')), ANALYSIS_TIMEOUT_S * 1000); });
+      const res = await Promise.race([analyzeFile(staged.file, { sampleOf: staged.sampleOf, sensitivity: sens, progress: (s, pct) => setBusy({ stage: s, pct }) }), watchdog])
+        .finally(() => clearTimeout(timer));
       setCurrent(res); setHistory((h) => [res, ...h]);
     } catch (e) {
       console.error('[VeritasAI] analysis failed', e);
-      setError((e as Error).message || String(e));
+      const msg = e instanceof InputError ? translate(lang, `err.${e.code}`, { x: e.detail })
+        : (e as Error)?.message === 'watchdog' ? translate(lang, 'err.timeout', { x: ANALYSIS_TIMEOUT_S })
+        : translate(lang, 'err.unexpected');
+      setError({ title: translate(lang, e instanceof InputError ? 'err.inputTitle' : 'err.runTitle'), msg });
     } finally { running.current = false; setBusy(null); }
-  }, [staged, sens]);
+  }, [staged, sens, lang]);
 
   const onFiles = useCallback((files: File[]) => { if (files[0]) stage(files[0]); }, [stage]);
 
   const onSample = useCallback(async (s: Sample) => {
     try {
       const resp = await fetch(`${import.meta.env.BASE_URL}samples/${s.file}`);
-      if (!resp.ok) throw new Error(`Sample not found (${resp.status})`);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       stage(new File([await resp.blob()], s.file, { type: mimeOf(s.file) }), { label: s.title[lang], expected: s.expected });
       setLab(false);
-    } catch (e) { setError((e as Error).message); }
+    } catch (e) { setError({ title: translate(lang, 'err.inputTitle'), msg: translate(lang, 'err.sample', { x: (e as Error).message }) }); }
   }, [stage, lang]);
 
   const clear = () => { setStaged((old) => { if (old) URL.revokeObjectURL(old.url); return null; }); setCurrent(null); setSelected(null); setError(null); };
@@ -94,7 +108,7 @@ export default function App() {
   }, [onFiles, run, lab, settings]);
 
   const exportJson = () => {
-    const data = history.map((r) => ({ name: r.info.name, verdict: r.verdict, aiPercent: r.aiPercent, realPercent: r.realPercent, confidence: r.confidence, mode: r.mode, rule: r.rule, signals: r.signals.filter((s) => s.assessed).map((s) => ({ id: s.id, aiScore: +s.aiScore.toFixed(3), weight: +s.weight.toFixed(3), measurement: s.measurement })) }));
+    const data = history.map((r) => ({ name: r.info.name, verdict: r.verdict, scored: r.scored, aiPercent: r.scored ? r.aiPercent : null, realPercent: r.scored ? r.realPercent : null, confidence: r.confidence, confidenceLevel: r.confidenceLevel, lean: r.lean ?? null, limits: r.limits, mode: r.mode, rule: r.rule, signals: r.signals.filter((s) => s.assessed).map((s) => ({ id: s.id, aiScore: +s.aiScore.toFixed(3), weight: +s.weight.toFixed(3), measurement: s.measurement })) }));
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
     a.download = 'veritasai-scans.json'; a.click();
@@ -123,21 +137,22 @@ export default function App() {
           {error && (
             <div role="alert" data-testid="error" className="flex items-start gap-3 rounded-2xl border border-ai/30 bg-ai-soft p-4 text-sm text-ink-100">
               <Icon name="alert" className="mt-0.5 h-4 w-4 shrink-0 text-ai" />
-              <div className="flex-1"><b className="text-ai">{t('err.title')}</b><p className="mt-0.5 text-ink-300">{error}</p></div>
-              <button onClick={() => setError(null)} className="text-xs text-ink-400 underline">{t('err.retry')}</button>
+              <div className="flex-1"><b className="text-ai">{error.title}</b><p className="mt-0.5 text-ink-300">{error.msg}</p></div>
+              <button onClick={() => setError(null)} className="rounded text-xs text-ink-400 underline hover:text-ink-200">{t('err.retry')}</button>
             </div>
           )}
 
           <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.45fr)_minmax(340px,1fr)]" data-testid={current ? 'result' : undefined} data-verdict={current?.verdict}>
-            <div className="min-w-0">
+            <div className="order-2 min-w-0 lg:order-1">
               {current && !busy ? <Evidence r={current} selected={selected} />
                 : staged ? <MediaStage staged={staged} scanning={!!busy} stage={busy?.stage} pct={busy?.pct} />
                 : <Dropzone onPick={() => input.current?.click()} onFiles={onFiles} />}
             </div>
-            <div className="min-w-0 lg:sticky lg:top-20">
+            {/* On phones the verdict comes first (order-1); on desktop it sits in the right column. */}
+            <div className={`min-w-0 lg:sticky lg:top-20 lg:order-2 ${current && !busy ? 'order-1' : 'order-3'}`}>
               {busy && staged ? <ScanPanel kind={staged.kind} stage={busy.stage} pct={busy.pct} />
                 : current ? <VerdictPanel key={current.id + current.sensitivity} r={current} />
-                : <ReadyPanel kind={staged?.kind ?? null} sens={sens} />}
+                : <ReadyPanel kind={staged?.kind ?? null} sens={sens} api={configuredProviders().length > 0} />}
             </div>
           </div>
 

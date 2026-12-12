@@ -21,22 +21,24 @@ export function History({ items, currentId, onOpen, onClear, onExport }: { items
                 const match = r.sampleOf ? (r.sampleOf.expected === 'ai' ? r.verdict === 'ai' : r.verdict === 'authentic') : undefined;
                 const wrong = r.sampleOf && ((r.sampleOf.expected === 'ai' && r.verdict === 'authentic') || (r.sampleOf.expected === 'authentic' && r.verdict === 'ai'));
                 return (
-                  <tr key={r.id} onClick={() => onOpen(r)} className={cx('cursor-pointer transition hover:bg-obsidian-850', r.id === currentId && 'bg-signal/[0.06]')} data-verdict={r.verdict}>
+                  <tr key={r.id} onClick={() => onOpen(r)} tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(r); } }} aria-label={`${r.info.name}: ${t(`v.${r.verdict}`)}`} className={cx('cursor-pointer transition hover:bg-obsidian-850', r.id === currentId && 'bg-signal/[0.06]')} data-verdict={r.verdict}>
                     <td className="w-14 py-2.5 ps-5">
                       <span className="grid h-10 w-10 place-items-center overflow-hidden rounded-md border border-line bg-obsidian-800 text-ink-500">
                         {thumb ? <img src={thumb} alt="" className="h-full w-full object-cover" /> : <Icon name="audio" />}
                       </span>
                     </td>
                     <td className="max-w-[220px] px-3"><div className="truncate font-medium text-ink-100">{r.info.name}</div><div className="text-[11px] text-ink-500">{t(`kind.${r.info.kind}`)} · {bytes(r.info.size)}</div></td>
-                    <td className="px-3"><Chip tone={tone[r.verdict]}>{t(`verdict.${r.verdict}`).split(' —')[0]}</Chip></td>
+                    <td className="px-3"><Chip tone={tone[r.verdict]}>{t(`v.short.${r.verdict}`)}</Chip><div className="mt-1 text-[10.5px] text-ink-500">{t('conf.label')}: {t(`conf.${r.confidenceLevel}`)}</div></td>
                     <td className="w-48 px-3">
                       <div className="flex items-center gap-2">
-                        <div className="flex h-2 flex-1 overflow-hidden rounded-full bg-obsidian-600"><div className="bg-ai" style={{ width: `${r.aiPercent}%` }} /><div className="flex-1 bg-real/70" /></div>
-                        <span className="w-20 text-end font-mono text-[11px] text-ink-300">{r.aiPercent}/{r.realPercent}</span>
+                        {r.scored ? (<>
+                          <div className="flex h-2 flex-1 overflow-hidden rounded-full bg-obsidian-600" aria-hidden><div className="bg-ai" style={{ width: `${r.aiPercent}%` }} /><div className="flex-1 bg-real/70" /></div>
+                          <span className="w-20 text-end font-mono text-[11px] text-ink-300" title={t('score.title')}>{Math.round(r.aiPercent)}/{Math.round(r.realPercent)}</span>
+                        </>) : <span className="text-[11px] text-ink-500">{t('hist.noScore')}</span>}
                       </div>
                     </td>
                     <td className="px-3 pe-5 text-end text-[11px]">
-                      {match === undefined ? <span className="text-ink-500">—</span> : match ? <span className="text-real">✓ {t('hist.match')}</span> : wrong ? <span className="text-ai">✗ {t('hist.mismatch')}</span> : <span className="text-warn">≈ {t('verdict.inconclusive').split(' —')[0]}</span>}
+                      {match === undefined ? <span className="text-ink-500">—</span> : match ? <span className="text-real">✓ {t('hist.match')}</span> : wrong ? <span className="text-ai">✗ {t('hist.mismatch')}</span> : <span className="text-warn">≈ {t('v.short.inconclusive')}</span>}
                     </td>
                   </tr>
                 );

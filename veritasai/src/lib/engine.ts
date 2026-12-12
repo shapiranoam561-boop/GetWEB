@@ -9,9 +9,28 @@ import { canvasFrom, toGray } from './analysis/pixels';
 import { analyzeVideo, type VideoAnalysis } from './analysis/video';
 import { fuse } from './fuse';
 import { runProviders } from './providers';
-import type { AnalysisResult, FrameSample, MediaInfo, MediaKind, ProgressFn, Sensitivity, Signal } from './types';
+import type { AnalysisResult, FrameSample, Limit, MediaInfo, MediaKind, ProgressFn, Sensitivity, Signal } from './types';
 
 export const ACCEPT = 'image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime,.mov,.mp4,.webm,.jpg,.jpeg,.png,.webp,audio/wav,audio/mpeg,audio/ogg,audio/webm,.wav,.mp3,.ogg,.m4a';
+
+/** Hard input limits (checked before anything is decoded). */
+export const MAX_BYTES = 400 * 1024 * 1024;
+/** Below these the measurable evidence is too thin for any verdict — the result is "Inconclusive" with the reason. */
+export const QUALITY = { minSide: 200, minVideoSec: 1.5, minAudioSec: 2, minFrames: 6 };
+
+/** A user-facing input problem (the file is never analysed). `code` selects the human-readable message. */
+export class InputError extends Error {
+  constructor(public code: 'unsupported' | 'empty' | 'too-large', public detail = '') { super(code); this.name = 'InputError'; }
+}
+
+/** Validate a picked/dropped file before it is staged. Returns the media kind or throws InputError. */
+export function validateFile(file: File): MediaKind {
+  const kind = kindOf(file);
+  if (!kind) throw new InputError('unsupported', file.name);
+  if (file.size === 0) throw new InputError('empty', file.name);
+  if (file.size > MAX_BYTES) throw new InputError('too-large', `${Math.round(file.size / 1048576)} MB`);
+  return kind;
+}
 
 export function kindOf(file: File): MediaKind | null {
   const m = file.type.toLowerCase(), n = file.name.toLowerCase();
@@ -58,18 +77,17 @@ export interface RunOpts {
 
 /** Re-apply the decision rules (e.g. after the sensitivity switch) without re-running any forensics. */
 export function refuse(r: AnalysisResult, sensitivity: Sensitivity): AnalysisResult {
-  const f = fuse(r.signals, r.providers, r.info.kind, sensitivity);
+  const inputLimits = r.limits.filter((l) => l.code !== 'weak-evidence' && l.code !== 'no-checks');
+  const f = fuse(r.signals, r.providers, r.info.kind, sensitivity, inputLimits);
   const notes = [...f.notes, ...r.notes.filter((n) => n === 'note.noFace' || n === 'note.providerFailed' || n === 'note.edited' || n === 'note.ocrOff')];
-  return { ...r, sensitivity, verdict: f.verdict, aiPercent: f.aiPercent, realPercent: f.realPercent, confidence: f.confidence, mode: f.mode, pillars: f.pillars, rule: f.rule, strongFamilies: f.strongFamilies, notes };
+  return { ...r, sensitivity, verdict: f.verdict, aiPercent: f.aiPercent, realPercent: f.realPercent, confidence: f.confidence, confidenceLevel: f.confidenceLevel, lean: f.lean, mode: f.mode, pillars: f.pillars, rule: f.rule, strongFamilies: f.strongFamilies, notes, limits: [...inputLimits, ...f.addedLimits] };
 }
 
 export async function analyzeFile(file: File, opts: RunOpts = {}): Promise<AnalysisResult> {
   const t0 = performance.now();
   const progress: ProgressFn = opts.progress ?? (() => {});
-  const kind = kindOf(file);
-  if (!kind) throw new Error('Unsupported file type. Use JPG/PNG/WEBP images, MP4/WEBM/MOV videos, or WAV/MP3 audio.');
-  if (file.size === 0) throw new Error('The file is empty.');
-  if (file.size > 400 * 1024 * 1024) throw new Error('File is larger than 400 MB.');
+  const kind = validateFile(file);
+  const limits: Limit[] = [];
 
   const info: MediaInfo = { name: file.name, size: file.size, mime: file.type || 'application/octet-stream', kind };
   const previewUrl = URL.createObjectURL(file);
@@ -80,6 +98,8 @@ export async function analyzeFile(file: File, opts: RunOpts = {}): Promise<Analy
   const headBuf = await file.slice(0, kind === 'image' ? file.size : 12 * 1024 * 1024).arrayBuffer();
   const meta: MetaFinding = inspectMetadata(headBuf, info.mime, file.name);
   signals.push(provenanceSignal(meta, kind));
+  if (meta.aiEdited) limits.push({ code: 'ai-edited', blocking: true, detail: meta.aiEditTags.join(', ') });
+  else if (meta.editedBy.length) limits.push({ code: 'edited', blocking: false, detail: meta.editedBy.join(', ') });
 
   const providersP = runProviders(file, info, opts.signal);
   let frames: FrameSample[] = [];
@@ -92,6 +112,7 @@ export async function analyzeFile(file: File, opts: RunOpts = {}): Promise<Analy
       progress('stage.decode', 8);
       const face = await imageToCanvas(file, 1600);
       info.width = face.nw; info.height = face.nh;
+      if (Math.min(face.nw, face.nh) < QUALITY.minSide) limits.push({ code: 'low-res', blocking: true, detail: `${face.nw}×${face.nh}` });
       const px = face.nw > 1600 || face.nh > 1600 ? await nativeCrop(file, 1024) : face.canvas;
       const pxCtx = px.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D;
       const pxData = pxCtx.getImageData(0, 0, px.width, px.height);
@@ -132,13 +153,17 @@ export async function analyzeFile(file: File, opts: RunOpts = {}): Promise<Analy
           spectrogram = audio.spectrogram;
           info.hasAudio = true; info.sampleRate = audio.contentRate ?? audio.sampleRate; info.channels = audio.channels;
           if (kind === 'audio') info.duration = ab.duration;
-        } else if (kind === 'audio') throw new Error('This browser could not decode the audio file.');
+          if (kind === 'audio' && ab.duration < QUALITY.minAudioSec) limits.push({ code: 'too-short', blocking: true, detail: `${ab.duration.toFixed(1)} s` });
+        } else if (kind === 'audio') throw new Error('decode: audio');
       }
       if (kind === 'video') {
         const env = audio ? ((t: number) => { const i = Math.max(0, Math.min(audio.env.length - 1, Math.round(t * 100))); return audio.env[i]; }) : null;
         const va: VideoAnalysis = await analyzeVideo(previewUrl, progress, env, true);
         info.width = va.width; info.height = va.height; info.duration = va.duration; info.frameCount = va.frames.length; info.fps = undefined;
         info.hasAudio = !!audio;
+        if (va.duration < QUALITY.minVideoSec || va.frames.length < QUALITY.minFrames) limits.push({ code: 'too-short', blocking: true, detail: `${va.duration.toFixed(1)} s` });
+        if (Math.min(va.width, va.height) < QUALITY.minSide) limits.push({ code: 'low-res', blocking: true, detail: `${va.width}×${va.height}` });
+        if (va.repeatedFrames > 0.3) limits.push({ code: 'partial-decode', blocking: true, detail: `${Math.round(va.repeatedFrames * 100)}%` });
         frames = va.frames; series = va.series;
         progress('stage.ocr', 92);
         ocr = await scanMargins(va.ocrCanvases);
@@ -158,6 +183,11 @@ export async function analyzeFile(file: File, opts: RunOpts = {}): Promise<Analy
         series = [{ label: 'envelope', values: Array.from(audio.env).filter((_, i) => i % 5 === 0) }];
       }
     }
+  } catch (e) {
+    // The file passed validation but could not be decoded/analysed. That is not a verdict either way: report it as
+    // "cannot determine" with the reason, keeping whatever metadata could be read.
+    console.warn('[VeritasAI] media could not be analysed', e);
+    limits.push({ code: 'decode-failed', blocking: true, detail: (e as Error).message });
   } finally {
     progress('stage.fusing', 96);
   }
@@ -165,7 +195,8 @@ export async function analyzeFile(file: File, opts: RunOpts = {}): Promise<Analy
   const providers = await providersP;
   if (ocr) { if (ocr.available) signals.push(...ocrSignals(ocr)); else notes.push('note.ocrOff'); }
   const sensitivity = opts.sensitivity ?? 'balanced';
-  const fused = fuse(signals, providers, kind, sensitivity);
+  if (providers.some((p) => !p.ok)) limits.push({ code: 'provider-failed', blocking: false, detail: providers.filter((p) => !p.ok).map((p) => p.providerName).join(', ') });
+  const fused = fuse(signals, providers, kind, sensitivity, limits);
   const cleanNotes = [...fused.notes, ...notes];
   if (providers.some((p) => !p.ok)) cleanNotes.push('note.providerFailed');
   if (meta.editedBy.length) cleanNotes.push('note.edited');
@@ -174,6 +205,12 @@ export async function analyzeFile(file: File, opts: RunOpts = {}): Promise<Analy
   const res: AnalysisResult = {
     id: newId(), createdAt: Date.now(), info,
     verdict: fused.verdict, aiPercent: fused.aiPercent, realPercent: fused.realPercent, confidence: fused.confidence,
+    confidenceLevel: fused.confidenceLevel, lean: fused.lean, // When the pixels could not be decoded, a metadata-only reading is not a meaningful AI/real score
+    // (unless the metadata itself is decisive), so the UI shows "no score" instead of a 50/50.
+    scored: providers.some((p) => p.ok) || (limits.some((l) => l.code === 'decode-failed')
+      ? signals.some((s) => s.assessed && !!s.definitive)
+      : signals.some((s) => s.assessed && s.weight >= 0.1)),
+    limits: [...limits, ...fused.addedLimits],
     mode: fused.mode, pillars: fused.pillars, signals, providers, frames, series, spectrogram,
     residualUrl, elaUrl, previewUrl, sensitivity, rule: fused.rule, strongFamilies: fused.strongFamilies, ocrText: ocr?.text, sampleOf: opts.sampleOf, notes: cleanNotes, durationMs: Math.round(performance.now() - t0),
   };

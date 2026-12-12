@@ -38,9 +38,21 @@ const upstream = http.createServer((req, res) => {
   await p.waitForSelector('[data-testid=verdict]', { timeout: 60000 });
   await p.waitForTimeout(500);
   const ai2 = +(await p.$eval('[data-testid=pct-ai]', (e) => e.dataset.value));
-  const note = await p.$('text=detection APIs failed');
-  console.log('API-down fallback AI% =', ai2, '| failure note shown:', !!note);
-  const okAll = /Live API/.test(badge) && ai > 60 && !!hasProv && ai2 < 50 && !!note;
+  const v2 = await p.$eval('[data-testid=verdict-badge]', (e) => e.dataset.verdict);
+  const lim = await p.$$eval('[data-testid=limits] [data-limit]', (els) => els.map((e) => e.dataset.limit));
+  const unv = await p.textContent('[data-testid=signs-unverified]').catch(() => '');
+  const note = lim.includes('provider-failed') && /External detector failed/.test(unv);
+  console.log('API-down fallback AI% =', ai2, v2, '| limit + plain-language reason shown:', note, JSON.stringify(unv.slice(0, 160)));
+  // proxy input validation (direct HTTP)
+  const post = async (fields) => { const fd = new FormData(); for (const [k, v] of Object.entries(fields)) fd.append(k, v); const r = await fetch('http://127.0.0.1:8787/api/detect', { method: 'POST', body: fd }); return r.status; };
+  const png = new Blob([Buffer.from('89504e470d0a1a0a', 'hex')], { type: 'image/png' });
+  const badKind = await post({ media: new File([png], 'x.png', { type: 'image/png' }), kind: 'script' });
+  const mismatch = await post({ media: new File([png], 'x.png', { type: 'image/png' }), kind: 'video' });
+  const emptyF = await post({ media: new File([], 'x.png', { type: 'image/png' }), kind: 'image' });
+  const notMultipart = (await fetch('http://127.0.0.1:8787/api/detect', { method: 'POST', body: 'x' })).status;
+  console.log('proxy rejects: bad kind', badKind, '| type mismatch', mismatch, '| empty', emptyF, '| non-multipart', notMultipart);
+  const validation = badKind === 400 && mismatch === 400 && emptyF === 400 && notMultipart === 400;
+  const okAll = /Live API/.test(badge) && ai > 60 && !!hasProv && ai2 < 50 && v2 !== 'ai' && note && validation;
   console.log(okAll ? 'PROXY/HYBRID TEST PASSED' : 'PROXY/HYBRID TEST FAILED');
   await b.close(); proxy.kill();
   process.exit(okAll ? 0 : 1);

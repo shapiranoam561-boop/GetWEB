@@ -8,8 +8,12 @@ import type { MediaInfo, ProviderOutcome } from '../types';
  * Configure with Vite env vars (see .env.example):
  *   VITE_VERITAS_PROXY_URL   → server/proxy.mjs (recommended: keeps API secrets server-side)
  *   VITE_VERITAS_CUSTOM_URL  → your own inference endpoint (+ optional VITE_VERITAS_CUSTOM_KEY)
- *   VITE_SIGHTENGINE_USER / VITE_SIGHTENGINE_SECRET   (direct; secrets ship to the browser — dev only)
- *   VITE_HIVE_API_KEY                                   (direct; dev only)
+ *   VITE_SIGHTENGINE_USER / VITE_SIGHTENGINE_SECRET   (direct; dev server only)
+ *   VITE_HIVE_API_KEY                                   (direct; dev server only)
+ *
+ * Direct vendor keys are compiled into the JavaScript bundle, where anyone can read them.
+ * They are therefore honoured only by the Vite dev server (`import.meta.env.DEV`); a
+ * production build ignores them. Use the proxy in production.
  */
 export interface DetectionProvider {
   id: string;
@@ -20,6 +24,8 @@ export interface DetectionProvider {
 }
 
 const env = import.meta.env as Record<string, string | undefined>;
+/** Direct vendor keys are dev-only: in a production bundle they would be public. */
+const DIRECT_OK = import.meta.env.DEV;
 const RUNTIME_KEY = 'veritas.runtime';
 
 export interface RuntimeConfig { proxyUrl?: string; customUrl?: string; customKey?: string }
@@ -45,18 +51,40 @@ export function extractProbability(j: unknown): number | undefined {
   return undefined;
 }
 
+/** Per-request ceiling. Video uploads to a remote detector can be slow, but never unbounded. */
+export const PROVIDER_TIMEOUT_S = 60;
+
+/** Map an HTTP status to a plain-language reason (an i18n key). */
+export function statusReason(status: number): string {
+  if (status === 429) return 'pe.rate';
+  if (status === 401 || status === 403) return 'pe.auth';
+  if (status === 413) return 'pe.large';
+  if (status === 501) return 'pe.none';
+  return 'pe.server';
+}
+
 async function post(name: string, id: string, url: string, form: FormData, headers: Record<string, string>, signal?: AbortSignal): Promise<ProviderOutcome> {
   const t0 = performance.now();
+  const fail = (error: string, errorDetail?: string, raw?: unknown): ProviderOutcome =>
+    ({ providerId: id, providerName: name, ok: false, error, errorDetail, raw, latencyMs: performance.now() - t0 });
+  const timeout = AbortSignal.timeout(PROVIDER_TIMEOUT_S * 1000);
+  const sig = signal && 'any' in AbortSignal ? AbortSignal.any([signal, timeout]) : timeout;
   try {
-    const r = await fetch(url, { method: 'POST', body: form, headers, signal });
+    const r = await fetch(url, { method: 'POST', body: form, headers, signal: sig });
     const text = await r.text();
     let j: unknown; try { j = JSON.parse(text); } catch { j = text; }
-    if (!r.ok) return { providerId: id, providerName: name, ok: false, error: `HTTP ${r.status}: ${typeof j === 'string' ? j.slice(0, 140) : ((j as { error?: string })?.error ?? 'request failed')}`, latencyMs: performance.now() - t0 };
+    if (!r.ok) {
+      const msg = typeof j === 'string' ? j.slice(0, 140) : ((j as { error?: string })?.error ?? '');
+      return fail(statusReason(r.status), `HTTP ${r.status}${msg ? `: ${msg}` : ''}`);
+    }
     const p = extractProbability(j);
-    if (p === undefined) return { providerId: id, providerName: name, ok: false, error: 'Unrecognised response shape', raw: j, latencyMs: performance.now() - t0 };
+    if (p === undefined || !Number.isFinite(p)) return fail('pe.shape', undefined, j);
     return { providerId: id, providerName: name, ok: true, aiProbability: Math.min(1, Math.max(0, p)), raw: j, latencyMs: performance.now() - t0 };
   } catch (e) {
-    return { providerId: id, providerName: name, ok: false, error: (e as Error).name === 'AbortError' ? 'aborted' : (e as Error).message, latencyMs: performance.now() - t0 };
+    const n = (e as Error).name;
+    if (n === 'TimeoutError' || (n === 'AbortError' && timeout.aborted)) return fail('pe.timeout', String(PROVIDER_TIMEOUT_S));
+    if (n === 'AbortError') return fail('pe.network', 'aborted');
+    return fail('pe.network', (e as Error).message);
   }
 }
 
@@ -84,9 +112,9 @@ const custom: DetectionProvider = {
 
 const sightengine: DetectionProvider = {
   id: 'sightengine', name: 'Sightengine (direct)', kinds: ['image'],
-  isConfigured: () => !!(env.VITE_SIGHTENGINE_USER && env.VITE_SIGHTENGINE_SECRET),
+  isConfigured: () => DIRECT_OK && !!(env.VITE_SIGHTENGINE_USER && env.VITE_SIGHTENGINE_SECRET),
   detect(file, info, signal) {
-    if (info.kind !== 'image') return Promise.resolve({ providerId: 'sightengine', providerName: 'Sightengine', ok: false, error: 'image only' });
+    if (info.kind !== 'image') return Promise.resolve({ providerId: 'sightengine', providerName: 'Sightengine', ok: false, error: 'pe.none' });
     const f = new FormData(); f.append('media', file, file.name); f.append('models', 'genai');
     f.append('api_user', env.VITE_SIGHTENGINE_USER as string); f.append('api_secret', env.VITE_SIGHTENGINE_SECRET as string);
     return post('Sightengine', 'sightengine', 'https://api.sightengine.com/1.0/check.json', f, {}, signal);
@@ -95,9 +123,9 @@ const sightengine: DetectionProvider = {
 
 const hive: DetectionProvider = {
   id: 'hive', name: 'Hive (direct)', kinds: ['image'],
-  isConfigured: () => !!env.VITE_HIVE_API_KEY,
+  isConfigured: () => DIRECT_OK && !!env.VITE_HIVE_API_KEY,
   detect(file, info, signal) {
-    if (info.kind !== 'image') return Promise.resolve({ providerId: 'hive', providerName: 'Hive', ok: false, error: 'image only' });
+    if (info.kind !== 'image') return Promise.resolve({ providerId: 'hive', providerName: 'Hive', ok: false, error: 'pe.none' });
     const f = new FormData(); f.append('media', file, file.name);
     return post('Hive', 'hive', 'https://api.thehive.ai/api/v2/task/sync', f, { Authorization: `Token ${env.VITE_HIVE_API_KEY}` }, signal);
   },
