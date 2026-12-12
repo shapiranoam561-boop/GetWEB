@@ -112,10 +112,20 @@ StyleGAN, ProGAN … and 58 real photos, sources and licences in `tools/eval/SOU
 | `tools/higgsfield-test.cjs [base] [out]` | Lab unconfigured state + mock generate → stage → scan |
 | `tools/proxy-test.cjs [base]` | hybrid API layer with a mock detector |
 
-Corpus results (heuristic mode, no API): balanced — real 50/58 correct, 8 inconclusive, **0 flagged AI**; AI 5/42 caught,
-26 inconclusive, 11 missed. Strict — real 45/58, 13 inconclusive, 0 flagged; AI 5/42, 9 inconclusive, 28 missed.
-On-device heuristics are deliberately conservative; plug in a trained detector (above) for production recall.
+Corpus results (heuristic mode, no API):
+
+| | Real photos (58) | AI images (42) |
+|---|---|---|
+| Balanced | 24 Likely real · 34 Inconclusive · **0 called AI** | 5 Likely AI · 36 Inconclusive · 1 called real |
+| Strict | 24 Likely real · 34 Inconclusive · **0 called AI** | 5 Likely AI · 35 Inconclusive · 2 called real |
+
+Before the honesty pass the same corpus gave 50/58 "real" and **11 AI images wrongly called real** (balanced): most of those
+"real" verdicts came from the absence of AI artefacts, which is not evidence of a real capture. The on-device heuristics
+cannot separate most modern AI images (or AI video such as AnimateDiff clips) from real media, and the app now says so
+with *Inconclusive*. Plug in a trained detector (above) for useful recall.
 
 ## Limits
 Heuristics are statistical indicators, not proof; heavy re-compression, resizing or screenshots erase most pixel evidence.
+The AI-likelihood score is not calibrated. Without an external detector most real videos and most AI videos come out
+*Inconclusive* — that is the honest result for these signals, not a bug.
 Face-temporal cues were validated only on fixtures and one real photo-pan clip (no real talking-head footage was available).
